@@ -27,21 +27,21 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.187.0",
-    "three-bvh-csg": "^0.0.18",
+    "three-bvh-csg": "^0.0.19",
     "three-gpu-pathtracer": "0.0.28",
-    "three-mesh-bvh": "^0.9.18",
+    "three-mesh-bvh": "^0.10.0",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.8",
+    "@biomejs/biome": "^2.6.9",
     "@tauri-apps/cli": "^2",
-    "@types/react": "^19.1.8",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.6",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "jsdom": "^31.0.1",
     "typescript": "~7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }
