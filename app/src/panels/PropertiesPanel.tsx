@@ -21,7 +21,7 @@ import { chainOf, elevationMarkOf, selectedChain } from "../plan2d/dimensionStyl
 import { DEFAULT_ROOM_FONT } from "../plan2d/drawPlan";
 import { guideAngle, guideEnd, guideLength, homeGuides } from "../plan2d/guides";
 import { roofOf } from "../plan2d/roof";
-import { openingOf, stairOf } from "../plan2d/stair";
+import { isWallOpening, openingOf, stairOf } from "../plan2d/stair";
 import { usePreferences } from "../preferences";
 import { formatMoney, piecePrice } from "../prices";
 import { currentVisitor, setVisitor, useStore, VISITOR_ID, type WallLine } from "../store";
@@ -55,6 +55,7 @@ import { shownIn, shownOpacity, showParams } from "./referenceObjects";
 import StairPanel, { OpeningPanel } from "./StairPanel";
 import TextStyleFields from "./TextStyleFields";
 import TextureField from "./TextureField";
+import ThresholdSection, { hasThreshold } from "./ThresholdSection";
 
 /**
  * Angle in degrees between `wall` and the wall joined at its start (or end), measured
@@ -1219,11 +1220,13 @@ export default function PropertiesPanel() {
     return (
       <div className="props">
         <h2>
-          {p.kind === "DoorOrWindow"
-            ? t("Door or window")
-            : p.kind === "Light"
-              ? t("Light")
-              : t("Furniture")}
+          {isWallOpening(p)
+            ? t("Wall opening")
+            : p.kind === "DoorOrWindow"
+              ? t("Door or window")
+              : p.kind === "Light"
+                ? t("Light")
+                : t("Furniture")}
         </h2>
         <Field label={t("Name")} type="text" value={a.name} onCommit={set("name")} />
         <Field
@@ -1282,6 +1285,7 @@ export default function PropertiesPanel() {
           )}
           {p.kind === "DoorOrWindow" && <OpeningDistances piece={p} />}
         </Section>
+        {hasThreshold(p) && <ThresholdSection pieces={[p]} run={run} />}
         <Section id="piece.look" title={t("Look")}>
           <Field label={t("Color")} type="color" value={toHex(a.color)} onCommit={set("color")} />
           {a.color !== null && (

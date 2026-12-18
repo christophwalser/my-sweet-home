@@ -234,7 +234,14 @@ export default function ToolBar() {
         <SplitButton button="roofs" variants={["roof.add", "roof.addRect"]} />
         <SplitButton
           button="stairs"
-          variants={["stair.add", "stair.addL", "stair.addU", "stair.addSpiral", "opening.add"]}
+          variants={[
+            "stair.add",
+            "stair.addL",
+            "stair.addU",
+            "stair.addSpiral",
+            "opening.add",
+            "wallOpening.add",
+          ]}
         />
         <SplitButton
           button="dimensions"
