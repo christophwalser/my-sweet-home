@@ -76,6 +76,49 @@ describe("applyPatch", () => {
     expect(next?.wallShapes[0].left[0]).toEqual([0, 5]);
   });
 
+  it("patches doorsteps and room floors and keeps the unchanged ones", () => {
+    const step = (id: string, top: number) => ({
+      id,
+      level: null,
+      parts: [
+        {
+          polygon: [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+          ] as [number, number][],
+          top,
+          room: null,
+        },
+      ],
+    });
+    const floor = {
+      id: "r",
+      polygons: [
+        [
+          [0, 0],
+          [5, 0],
+          [5, 5],
+        ] as [number, number][],
+      ],
+    };
+    const withSteps: OpenedHome = { ...opened, doorsteps: [step("d1", 2), step("d2", 2)] };
+    const next = applyPatch(
+      withSteps,
+      patch({
+        doorsteps: { changed: [step("d1", 3)] },
+        roomFloors: { order: ["r"], changed: [floor] },
+      }),
+    );
+    expect(next?.doorsteps?.[0].parts[0].top).toBe(3);
+    expect(next?.doorsteps?.[1]).toBe(withSteps.doorsteps?.[1]);
+    expect(next?.roomFloors).toEqual([floor]);
+    // A window that has none yet starts from an empty list
+    expect(applyPatch(opened, patch({ doorsteps: { order: [], changed: [] } }))?.doorsteps).toEqual(
+      [],
+    );
+  });
+
   it("replaces changed fields of the home", () => {
     const attrs = { ...opened.home.attrs, wall_height: 270 };
     const next = applyPatch(opened, patch({ fields: { attrs } }));

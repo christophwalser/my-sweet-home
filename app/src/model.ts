@@ -384,6 +384,21 @@ export type Home = {
 
 export type WallShape = { id: string; left: Pt[]; right: Pt[] };
 
+/** One surface of a doorstep (`msh_geometry::doorstep`). */
+export type DoorstepPart = {
+  polygon: Pt[];
+  /** Height of the top above the level elevation: 0 for floors, the height of a threshold */
+  top: number;
+  /** Room whose floor covers the part; null for the threshold of the piece */
+  room: string | null;
+};
+
+/** The floor under a door, window or wall opening that stands on the floor. */
+export type Doorstep = { id: string; level: string | null; parts: DoorstepPart[] };
+
+/** The floor of a room that reaches into doorsteps, without them. */
+export type RoomFloor = { id: string; polygons: Pt[][]; holes?: Pt[][] };
+
 /** State of the open home as sent by the backend (`HomeView` in app/src-tauri/src/state.rs). */
 export type OpenedHome = {
   /** Changes when another home is opened or created */
@@ -391,6 +406,10 @@ export type OpenedHome = {
   path: string | null;
   home: Home;
   wallShapes: WallShape[];
+  /** Doorsteps under doors at floor level (missing in states made by tests and older code) */
+  doorsteps?: Doorstep[];
+  /** Floors of rooms clipped by doorsteps; rooms not listed keep their own outline */
+  roomFloors?: RoomFloor[];
   modified: boolean;
   canUndo: boolean;
   canRedo: boolean;

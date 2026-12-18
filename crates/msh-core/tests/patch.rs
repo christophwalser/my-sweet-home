@@ -4,9 +4,8 @@
 mod common;
 
 use common::*;
-use msh_core::patch::{HomeChanges, ListPatch, home_changes};
+use msh_core::patch::{Derived, HomeChanges, ListPatch, home_changes};
 use msh_core::{Document, Registry};
-use msh_geometry::wall_shapes;
 use msh_model::Home;
 use serde_json::{Value, json};
 
@@ -38,28 +37,43 @@ fn patch_list(prev: &Value, patch: &ListPatch) -> Value {
     }
 }
 
-/// The home and its wall outlines as a window gets them: parsed from the JSON text.
-fn state(home: &Home) -> (Value, Value) {
-    let parsed = |text: String| serde_json::from_str(&text).unwrap();
+/// The home and what is derived from it (wall outlines, doorsteps, clipped room floors) as a
+/// window gets them: parsed from the JSON text.
+fn state(home: &Home) -> (Value, [Value; 3]) {
+    let parsed = |text: String| -> Value { serde_json::from_str(&text).unwrap() };
+    let d = Derived::of(home);
     (
         parsed(serde_json::to_string(home).unwrap()),
-        parsed(serde_json::to_string(&wall_shapes(home)).unwrap()),
+        [
+            parsed(serde_json::to_string(&d.wall_shapes).unwrap()),
+            parsed(serde_json::to_string(&d.doorsteps).unwrap()),
+            parsed(serde_json::to_string(&d.room_floors).unwrap()),
+        ],
     )
 }
 
 /// The state `prev` with the changes applied.
-fn applied(prev: &Home, changes: &HomeChanges) -> (Value, Value) {
-    let (mut home, mut shapes) = state(prev);
+fn applied(prev: &Home, changes: &HomeChanges) -> (Value, [Value; 3]) {
+    let (mut home, mut derived) = state(prev);
     for (name, v) in &changes.fields {
         home[name] = v.clone();
     }
     for (name, patch) in &changes.lists {
         home[*name] = patch_list(&home[*name], patch);
     }
-    if let Some(patch) = &changes.wall_shapes {
-        shapes = patch_list(&shapes, patch);
+    for (i, patch) in [
+        &changes.wall_shapes,
+        &changes.doorsteps,
+        &changes.room_floors,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if let Some(patch) = patch {
+            derived[i] = patch_list(&derived[i], patch);
+        }
     }
-    (home, shapes)
+    (home, derived)
 }
 
 /// Runs a command and checks that its changes turn the state before into the state after.
@@ -69,11 +83,11 @@ fn step(r: &Registry, doc: &mut Document, name: &str, params: Value) -> (Value, 
     let changes = home_changes(
         &before,
         doc.home(),
-        &wall_shapes(&before),
-        &wall_shapes(doc.home()),
+        &Derived::of(&before),
+        &Derived::of(doc.home()),
     );
-    let (mut expected_home, expected_shapes) = state(doc.home());
-    let (mut home, shapes) = applied(&before, &changes);
+    let (mut expected_home, expected_derived) = state(doc.home());
+    let (mut home, derived) = applied(&before, &changes);
     // An empty list of unknown children is left out when a home is written as a whole
     for h in [&mut expected_home, &mut home] {
         if h["extra_children"].as_array().is_some_and(Vec::is_empty) {
@@ -81,7 +95,12 @@ fn step(r: &Registry, doc: &mut Document, name: &str, params: Value) -> (Value, 
         }
     }
     assert_eq!(home, expected_home, "home after {name}");
-    assert_eq!(shapes, expected_shapes, "wall outlines after {name}");
+    assert_eq!(
+        derived[0], expected_derived[0],
+        "wall outlines after {name}"
+    );
+    assert_eq!(derived[1], expected_derived[1], "doorsteps after {name}");
+    assert_eq!(derived[2], expected_derived[2], "room floors after {name}");
     (result, changes)
 }
 
@@ -182,8 +201,8 @@ fn equal_states_have_no_changes() {
         "wall_add",
         json!({ "x_start": 0, "y_start": 0, "x_end": 100, "y_end": 0 }),
     );
-    let shapes = wall_shapes(doc.home());
-    assert!(home_changes(doc.home(), doc.home(), &shapes, &shapes).is_empty());
+    let derived = Derived::of(doc.home());
+    assert!(home_changes(doc.home(), doc.home(), &derived, &derived).is_empty());
 }
 
 #[test]
@@ -198,10 +217,10 @@ fn changes_carry_the_numbers_of_the_whole_home() {
         json!({ "mode": "aerial", "x": 863.15, "y": 585, "z": 1767.6, "pitch": 90 }),
     );
     let before = doc.home().clone();
-    let shapes = wall_shapes(&before);
+    let derived = Derived::of(&before);
     // The sun changes the time of the cameras, nothing of where they are
     run(&r, &mut doc, "sun_update", json!({ "time": "15:00" }));
-    let changes = home_changes(&before, doc.home(), &shapes, &shapes);
+    let changes = home_changes(&before, doc.home(), &derived, &derived);
     let sent = serde_json::to_string(&changes.fields["cameras"]).unwrap();
     // The same values as in the text of the whole home (the order of the keys may differ)
     let whole: Value =
@@ -209,4 +228,54 @@ fn changes_carry_the_numbers_of_the_whole_home() {
     assert_eq!(changes.fields["cameras"], whole);
     assert!(sent.contains("1.5707964"), "{sent}");
     assert!(sent.contains("863.15,"), "{sent}");
+}
+
+#[test]
+fn doorsteps_and_room_floors_are_patched() {
+    let r = Registry::standard();
+    let mut doc = new_doc(&r);
+    let (wall, _) = step(
+        &r,
+        &mut doc,
+        "wall_add",
+        json!({ "x_start": 300, "y_start": 0, "x_end": 300, "y_end": 300, "thickness": 20 }),
+    );
+    let wall = wall["id"].as_str().unwrap().to_owned();
+    // The left room reaches to the middle of the wall, the right one ends at its face
+    step(
+        &r,
+        &mut doc,
+        "room_add",
+        json!({ "points": [[0, 0], [300, 0], [300, 300], [0, 300]] }),
+    );
+    step(
+        &r,
+        &mut doc,
+        "room_add",
+        json!({ "points": [[310, 0], [600, 0], [600, 300], [310, 300]] }),
+    );
+    let (opening, changes) = step(
+        &r,
+        &mut doc,
+        "wall_opening_add",
+        json!({ "wall_id": wall, "offset": 150, "width": 90, "elevation": 0, "height": 200 }),
+    );
+    let id = opening["id"].as_str().unwrap().to_owned();
+    assert_eq!(changes.doorsteps.as_ref().map(|p| p.changed.len()), Some(1));
+    assert_eq!(
+        changes.room_floors.as_ref().map(|p| p.changed.len()),
+        Some(1)
+    );
+    let (_, changes) = step(
+        &r,
+        &mut doc,
+        "furniture_update",
+        json!({ "id": id, "y": 100 }),
+    );
+    let moved = changes.doorsteps.expect("the doorstep did not move");
+    assert_eq!(moved.changed.len(), 1);
+    assert!(moved.order.is_none());
+    let (_, changes) = step(&r, &mut doc, "edit_delete", json!({ "ids": [id] }));
+    assert_eq!(changes.doorsteps.and_then(|p| p.order), Some(vec![]));
+    assert_eq!(changes.room_floors.and_then(|p| p.order), Some(vec![]));
 }
