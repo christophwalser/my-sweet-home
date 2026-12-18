@@ -7,6 +7,7 @@
 //! line of the neighbor.
 
 pub mod chain;
+pub mod doorstep;
 pub mod roof;
 pub mod stair;
 
@@ -499,7 +500,7 @@ pub fn point_in_polygon(p: Pt, polygon: &[Pt]) -> bool {
 }
 
 /// Rounds to 1/100 cm to hide floating point noise of the polygon union.
-fn round_cm(v: f64) -> f32 {
+pub(crate) fn round_cm(v: f64) -> f32 {
     ((v * 100.0).round() / 100.0) as f32
 }
 

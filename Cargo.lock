@@ -2742,6 +2742,7 @@ dependencies = [
  "geo",
  "msh-model",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

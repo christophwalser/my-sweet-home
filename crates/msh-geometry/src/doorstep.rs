@@ -1,0 +1,606 @@
+//! Doorsteps: the floor under doors, windows and wall openings that stand on the floor.
+//!
+//! The 3D view cuts an opening through the whole wall from its elevation up, so under a piece
+//! at 0 cm nothing is left of the wall, and rooms end at the wall faces. The doorstep is the
+//! part of the wall under the opening; it is covered by the floors of the rooms on both sides
+//! or by a stone threshold. The floors meet under the closed leaf of a door, which lies on the
+//! side the door opens to (its front, local +y), so the whole doorstep belongs to the room
+//! behind the door; a wall opening has no leaf and is split along the wall axis. Rooms that
+//! already reach into a doorstep are clipped by it (`clipped_room_floors`); their stored
+//! outlines and areas stay as they are.
+
+use crate::{Pt, WallShape, point_in_polygon, round_cm};
+use geo::{Area, BooleanOps, LineString, MultiPolygon, Polygon};
+use msh_model::{Home, Piece, PieceKind, Texture};
+use serde::{Deserialize, Serialize};
+
+/// Piece property with the threshold of a door, window or wall opening (our own, JSON).
+pub const THRESHOLD_PROPERTY: &str = "mySweetHome.threshold";
+/// Piece property that marks a wall opening made by `wall_opening_add` (our own, JSON).
+pub const WALL_OPENING_PROPERTY: &str = "mySweetHome.wallOpening";
+/// Height of a stone threshold above the floor in cm, unless set.
+pub const DEFAULT_THRESHOLD_HEIGHT: f32 = 2.0;
+/// Color of a stone threshold, unless set.
+pub const DEFAULT_THRESHOLD_COLOR: &str = "#C8C8C8";
+/// A piece this close to 0 cm stands on the floor.
+const ON_FLOOR: f32 = 0.01;
+/// Smallest area that counts (cm²).
+const MIN_AREA: f64 = 0.01;
+
+/// What lies under the leaf of a door.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ThresholdMode {
+    /// The floors of the rooms meet under the leaf
+    None,
+    /// A stone threshold covers the doorstep
+    Stone,
+}
+
+/// The threshold set for a piece (`THRESHOLD_PROPERTY`); without it the threshold is chosen
+/// automatically.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ThresholdData {
+    pub mode: ThresholdMode,
+    #[serde(default = "default_height")]
+    pub height: f32,
+    /// `#RRGGBB`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texture: Option<Texture>,
+}
+
+fn default_height() -> f32 {
+    DEFAULT_THRESHOLD_HEIGHT
+}
+
+fn property<'a>(piece: &'a Piece, name: &str) -> Option<&'a str> {
+    piece
+        .properties
+        .iter()
+        .find(|p| p.name == name)
+        .map(|p| p.value.as_str())
+}
+
+/// The threshold set for `piece`, `None` if it is chosen automatically.
+pub fn threshold_of(piece: &Piece) -> Option<ThresholdData> {
+    serde_json::from_str(property(piece, THRESHOLD_PROPERTY)?).ok()
+}
+
+/// Whether `piece` is a wall opening made by `wall_opening_add`.
+pub fn is_wall_opening(piece: &Piece) -> bool {
+    property(piece, WALL_OPENING_PROPERTY).is_some()
+}
+
+/// One surface of a doorstep.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DoorstepPart {
+    pub polygon: Vec<Pt>,
+    /// Height of the top above the level elevation: 0 for floors, the height of a threshold
+    pub top: f32,
+    /// Room whose floor covers the part; `None` for the threshold of the piece
+    pub room: Option<String>,
+}
+
+/// The doorstep under one piece.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Doorstep {
+    /// ID of the door, window or wall opening
+    pub id: String,
+    pub level: Option<String>,
+    pub parts: Vec<DoorstepPart>,
+}
+
+/// The floor of a room that reaches into doorsteps, without them.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomFloor {
+    /// ID of the room
+    pub id: String,
+    /// Outlines of the remaining floor (a doorstep can cut a room in pieces)
+    pub polygons: Vec<Vec<Pt>>,
+    /// Holes where a doorstep lies inside the room; each lies in one of `polygons`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<Vec<Pt>>,
+}
+
+type V = (f64, f64);
+
+fn to_geo(points: &[V]) -> Polygon<f64> {
+    Polygon::new(LineString::from(points.to_vec()), vec![])
+}
+
+fn ring(line: &LineString<f64>) -> Vec<Pt> {
+    let mut pts: Vec<Pt> = line
+        .coords()
+        .map(|c| [round_cm(c.x), round_cm(c.y)])
+        .collect();
+    if pts.len() > 1 && pts.first() == pts.last() {
+        pts.pop();
+    }
+    pts
+}
+
+fn outlines(area: &MultiPolygon<f64>) -> Vec<Vec<Pt>> {
+    area.iter()
+        .filter(|p| p.unsigned_area() > MIN_AREA)
+        .map(|p| ring(p.exterior()))
+        .filter(|r| r.len() >= 3)
+        .collect()
+}
+
+fn same_level(a: &Option<String>, b: &Option<String>) -> bool {
+    a.as_deref() == b.as_deref()
+}
+
+/// The room on `level` with a visible floor at `p` (the last one if several).
+fn room_at<'a>(home: &'a Home, level: &Option<String>, p: V) -> Option<&'a str> {
+    home.rooms
+        .iter()
+        .rev()
+        .filter(|r| same_level(&r.attrs.level, level))
+        .filter(|r| r.attrs.floor_visible != Some(false) && r.points.len() >= 3)
+        .find(|r| {
+            let poly: Vec<Pt> = r.points.iter().map(|q| [q.x, q.y]).collect();
+            point_in_polygon([p.0 as f32, p.1 as f32], &poly)
+        })
+        .and_then(|r| r.attrs.id.as_deref())
+}
+
+/// Doorsteps of all doors, windows and wall openings at 0 cm that stand in a straight wall
+/// parallel to them. `shapes` are the outlines of the walls of `home` (`wall_shapes`).
+pub fn doorsteps(home: &Home, shapes: &[WallShape]) -> Vec<Doorstep> {
+    let mut out = Vec::new();
+    home.for_each_piece(|p| {
+        if let Some(d) = doorstep(home, shapes, p) {
+            out.push(d);
+        }
+    });
+    out
+}
+
+fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep> {
+    let a = &piece.attrs;
+    if piece.kind != PieceKind::DoorOrWindow || a.elevation_or_default().abs() > ON_FLOOR {
+        return None;
+    }
+    let id = a.id.clone()?;
+    let angle = f64::from(a.angle_or_default());
+    let (sin, cos) = angle.sin_cos();
+    let along: V = (cos, sin);
+    let front: V = (-sin, cos);
+    let center: V = (f64::from(a.x), f64::from(a.y));
+    let (wall, shape) = home.walls.iter().zip(shapes).find(|(w, s)| {
+        let w = &w.attrs;
+        let (dx, dy) = (
+            f64::from(w.x_end - w.x_start),
+            f64::from(w.y_end - w.y_start),
+        );
+        let len = dx.hypot(dy);
+        same_level(&w.level, &a.level)
+            && w.arc_extent.is_none_or(|e| e == 0.0)
+            && len > 1e-3
+            && ((dx * along.1 - dy * along.0) / len).abs() < 0.01
+            && point_in_polygon([a.x, a.y], &s.polygon())
+    })?;
+    let w = &wall.attrs;
+    let thickness = f64::from(w.thickness);
+    // Middle of the cut along the piece (as the 3D view cuts it)
+    let width = f64::from(a.width);
+    let cut_width = width * f64::from(a.wall_width.unwrap_or(1.0));
+    let mut local_x =
+        -width / 2.0 + width * f64::from(a.wall_left.unwrap_or(0.0)) + cut_width / 2.0;
+    if a.model_mirrored == Some(true) {
+        local_x = -local_x;
+    }
+    let cut = (center.0 + local_x * along.0, center.1 + local_x * along.1);
+    // The same point on the wall axis
+    let (wx, wy) = (f64::from(w.x_start), f64::from(w.y_start));
+    let off = (cut.0 - wx) * front.0 + (cut.1 - wy) * front.1;
+    let axis = (cut.0 - off * front.0, cut.1 - off * front.1);
+    let reach = thickness + f64::from(a.depth) + 1.0;
+    let half = cut_width / 2.0;
+    let band = |from: f64, to: f64| {
+        to_geo(&[
+            (
+                axis.0 - along.0 * half + front.0 * from,
+                axis.1 - along.1 * half + front.1 * from,
+            ),
+            (
+                axis.0 + along.0 * half + front.0 * from,
+                axis.1 + along.1 * half + front.1 * from,
+            ),
+            (
+                axis.0 + along.0 * half + front.0 * to,
+                axis.1 + along.1 * half + front.1 * to,
+            ),
+            (
+                axis.0 - along.0 * half + front.0 * to,
+                axis.1 - along.1 * half + front.1 * to,
+            ),
+        ])
+    };
+    let wall_poly = to_geo(
+        &shape
+            .polygon()
+            .iter()
+            .map(|q| (f64::from(q[0]), f64::from(q[1])))
+            .collect::<Vec<_>>(),
+    );
+    let whole = wall_poly.intersection(&band(-reach, reach));
+    if whole.unsigned_area() < MIN_AREA {
+        return None;
+    }
+    let beside = thickness / 2.0 + 1.0;
+    let front_room = room_at(
+        home,
+        &a.level,
+        (axis.0 + front.0 * beside, axis.1 + front.1 * beside),
+    );
+    let back_room = room_at(
+        home,
+        &a.level,
+        (axis.0 - front.0 * beside, axis.1 - front.1 * beside),
+    );
+    let opening = is_wall_opening(piece);
+    let set = threshold_of(piece);
+    let mode = match &set {
+        Some(t) => t.mode,
+        None if !opening && front_room.is_some() != back_room.is_some() => ThresholdMode::Stone,
+        None => ThresholdMode::None,
+    };
+    let part = |polygon: Vec<Pt>, top: f32, room: Option<&str>| DoorstepPart {
+        polygon,
+        top,
+        room: room.map(str::to_owned),
+    };
+    let mut parts = Vec::new();
+    match mode {
+        ThresholdMode::Stone => {
+            let height = set.map_or(DEFAULT_THRESHOLD_HEIGHT, |t| t.height);
+            parts.extend(outlines(&whole).into_iter().map(|p| part(p, height, None)));
+        }
+        ThresholdMode::None if opening && front_room.is_some() && back_room.is_some() => {
+            let front_half = wall_poly.intersection(&band(0.0, reach));
+            let back_half = wall_poly.intersection(&band(-reach, 0.0));
+            parts.extend(
+                outlines(&front_half)
+                    .into_iter()
+                    .map(|p| part(p, 0.0, front_room)),
+            );
+            parts.extend(
+                outlines(&back_half)
+                    .into_iter()
+                    .map(|p| part(p, 0.0, back_room)),
+            );
+        }
+        ThresholdMode::None => {
+            // A door's leaf lies at the front face: the room behind it reaches up to it
+            let room = back_room.or(front_room)?;
+            parts.extend(
+                outlines(&whole)
+                    .into_iter()
+                    .map(|p| part(p, 0.0, Some(room))),
+            );
+        }
+    }
+    (!parts.is_empty()).then(|| Doorstep {
+        id,
+        level: a.level.clone(),
+        parts,
+    })
+}
+
+/// The floors of the rooms that reach into `doorsteps`, without them. Rooms that touch no
+/// doorstep are not listed.
+pub fn clipped_room_floors(home: &Home, doorsteps: &[Doorstep]) -> Vec<RoomFloor> {
+    let mut out = Vec::new();
+    for room in &home.rooms {
+        let Some(id) = room.attrs.id.as_deref() else {
+            continue;
+        };
+        if room.points.len() < 3 {
+            continue;
+        }
+        let pts: Vec<V> = room
+            .points
+            .iter()
+            .map(|p| (f64::from(p.x), f64::from(p.y)))
+            .collect();
+        let mut floor = MultiPolygon::new(vec![to_geo(&pts)]);
+        let before = floor.unsigned_area();
+        for step in doorsteps
+            .iter()
+            .filter(|d| same_level(&d.level, &room.attrs.level))
+        {
+            for part in &step.parts {
+                let cut: Vec<V> = part
+                    .polygon
+                    .iter()
+                    .map(|q| (f64::from(q[0]), f64::from(q[1])))
+                    .collect();
+                floor = floor.difference(&MultiPolygon::new(vec![to_geo(&cut)]));
+            }
+        }
+        if before - floor.unsigned_area() <= MIN_AREA {
+            continue;
+        }
+        let holes = floor
+            .iter()
+            .flat_map(|p| p.interiors().iter().map(ring))
+            .filter(|r| r.len() >= 3)
+            .collect();
+        out.push(RoomFloor {
+            id: id.to_owned(),
+            polygons: outlines(&floor),
+            holes,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wall_shapes;
+    use msh_model::{
+        Furniture, FurnitureGroup, GroupAttrs, PieceAttrs, Point, Property, Room, RoomAttrs, Wall,
+        WallAttrs,
+    };
+
+    fn rect(id: &str, x0: f32, y0: f32, x1: f32, y1: f32) -> Room {
+        Room {
+            attrs: RoomAttrs {
+                id: Some(id.into()),
+                ..Default::default()
+            },
+            points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+                .iter()
+                .map(|p| Point {
+                    x: p[0],
+                    y: p[1],
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn door(id: &str) -> Piece {
+        Piece {
+            kind: PieceKind::DoorOrWindow,
+            attrs: PieceAttrs {
+                id: Some(id.into()),
+                name: "Door".into(),
+                x: 300.0,
+                y: 150.0,
+                // Front (local +y) towards -x: the door opens into the left room
+                angle: Some(std::f32::consts::FRAC_PI_2),
+                width: 90.0,
+                depth: 20.0,
+                height: 210.0,
+                wall_thickness: Some(1.0),
+                wall_distance: Some(0.0),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /// A wall from (300,0) to (300,300), 20 cm thick, between a room on the left (x 0..290)
+    /// and one on the right (x 310..600), with a door of 90 cm in the middle.
+    fn home() -> Home {
+        let mut home = Home::default();
+        home.walls.push(Wall {
+            attrs: WallAttrs {
+                id: "w".into(),
+                x_start: 300.0,
+                y_start: 0.0,
+                x_end: 300.0,
+                y_end: 300.0,
+                thickness: 20.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        home.rooms.push(rect("left", 0.0, 0.0, 290.0, 300.0));
+        home.rooms.push(rect("right", 310.0, 0.0, 600.0, 300.0));
+        home.furniture
+            .push(Furniture::Piece(Box::new(door("door"))));
+        home
+    }
+
+    fn steps(home: &Home) -> Vec<Doorstep> {
+        doorsteps(home, &wall_shapes(home))
+    }
+
+    fn area(poly: &[Pt]) -> f32 {
+        let n = poly.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (poly[i], poly[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum::<f32>()
+            .abs()
+            / 2.0
+    }
+
+    fn set_property(home: &mut Home, name: &str, value: &str) {
+        if let Furniture::Piece(p) = &mut home.furniture[0] {
+            p.properties.push(Property {
+                name: name.into(),
+                value: value.into(),
+                ..Default::default()
+            });
+        }
+    }
+
+    #[test]
+    fn interior_door_gives_doorstep_to_back_room() {
+        let s = steps(&home());
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].id, "door");
+        assert_eq!(s[0].parts.len(), 1);
+        let part = &s[0].parts[0];
+        assert_eq!(part.room.as_deref(), Some("right"));
+        assert!((area(&part.polygon) - 1800.0).abs() < 0.5, "{part:?}");
+        assert_eq!(part.top, 0.0);
+    }
+
+    #[test]
+    fn exterior_door_gets_stone_by_default() {
+        let mut home = home();
+        home.rooms.remove(1);
+        let s = steps(&home);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].parts.len(), 1);
+        assert_eq!(s[0].parts[0].room, None);
+        assert_eq!(s[0].parts[0].top, 2.0);
+        assert!((area(&s[0].parts[0].polygon) - 1800.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn threshold_none_runs_inside_floor_through() {
+        let mut home = home();
+        home.rooms.remove(1);
+        set_property(
+            &mut home,
+            THRESHOLD_PROPERTY,
+            r#"{"mode":"none","height":2}"#,
+        );
+        let s = steps(&home);
+        assert_eq!(s[0].parts.len(), 1);
+        assert_eq!(s[0].parts[0].room.as_deref(), Some("left"));
+        assert_eq!(s[0].parts[0].top, 0.0);
+    }
+
+    #[test]
+    fn stone_threshold_between_two_rooms() {
+        let mut home = home();
+        set_property(
+            &mut home,
+            THRESHOLD_PROPERTY,
+            r#"{"mode":"stone","height":3}"#,
+        );
+        let s = steps(&home);
+        assert_eq!(s[0].parts.len(), 1);
+        assert_eq!(s[0].parts[0].room, None);
+        assert_eq!(s[0].parts[0].top, 3.0);
+    }
+
+    #[test]
+    fn wall_opening_splits_at_axis() {
+        let mut home = home();
+        set_property(&mut home, WALL_OPENING_PROPERTY, r#"{"version":1}"#);
+        let s = steps(&home);
+        assert_eq!(s.len(), 1);
+        let mut parts: Vec<_> = s[0]
+            .parts
+            .iter()
+            .map(|p| (p.room.clone().unwrap_or_default(), area(&p.polygon)))
+            .collect();
+        parts.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert_eq!(parts[0].0, "left");
+        assert_eq!(parts[1].0, "right");
+        assert!((parts[0].1 - 900.0).abs() < 0.5 && (parts[1].1 - 900.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn exterior_wall_opening_has_no_stone() {
+        let mut home = home();
+        home.rooms.remove(1);
+        set_property(&mut home, WALL_OPENING_PROPERTY, r#"{"version":1}"#);
+        let s = steps(&home);
+        assert_eq!(s[0].parts.len(), 1);
+        assert_eq!(s[0].parts[0].room.as_deref(), Some("left"));
+        assert!((area(&s[0].parts[0].polygon) - 1800.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn raised_piece_has_no_doorstep() {
+        let mut home = home();
+        if let Furniture::Piece(p) = &mut home.furniture[0] {
+            p.attrs.elevation = Some(0.5);
+        }
+        assert!(steps(&home).is_empty());
+    }
+
+    #[test]
+    fn arc_wall_and_crossing_piece_are_ignored() {
+        let mut arc = home();
+        arc.walls[0].attrs.arc_extent = Some(1.0);
+        assert!(steps(&arc).is_empty());
+        let mut crossing = home();
+        if let Furniture::Piece(p) = &mut crossing.furniture[0] {
+            p.attrs.angle = None;
+        }
+        assert!(steps(&crossing).is_empty());
+    }
+
+    #[test]
+    fn no_room_on_either_side_has_no_doorstep() {
+        let mut home = home();
+        home.rooms.clear();
+        assert!(steps(&home).is_empty());
+    }
+
+    #[test]
+    fn hidden_floor_does_not_count_as_room() {
+        let mut home = home();
+        home.rooms[1].attrs.floor_visible = Some(false);
+        // Only the left room has a floor: an exterior door
+        let s = steps(&home);
+        assert_eq!(s[0].parts[0].room, None);
+    }
+
+    #[test]
+    fn door_in_group_gets_doorstep() {
+        let mut home = home();
+        let piece = home.furniture.remove(0);
+        home.furniture
+            .push(Furniture::Group(Box::new(FurnitureGroup {
+                attrs: GroupAttrs {
+                    id: Some("g".into()),
+                    name: "Group".into(),
+                    ..Default::default()
+                },
+                items: vec![piece],
+                ..Default::default()
+            })));
+        let s = steps(&home);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].id, "door");
+    }
+
+    #[test]
+    fn clipped_floor_excludes_doorstep() {
+        let mut home = home();
+        // The left room reaches to the middle of the wall, as Sweet Home 3D makes it
+        home.rooms[0] = rect("left", 0.0, 0.0, 300.0, 300.0);
+        let s = steps(&home);
+        let floors = clipped_room_floors(&home, &s);
+        assert_eq!(floors.len(), 1, "{floors:?}");
+        assert_eq!(floors[0].id, "left");
+        assert_eq!(floors[0].polygons.len(), 1);
+        let a = area(&floors[0].polygons[0]);
+        assert!((a - (300.0 * 300.0 - 900.0)).abs() < 0.5, "{a}");
+    }
+
+    #[test]
+    fn narrow_room_across_doorstep_falls_in_two() {
+        let mut home = home();
+        home.rooms = vec![rect("narrow", 280.0, 140.0, 320.0, 160.0)];
+        let s = steps(&home);
+        let floors = clipped_room_floors(&home, &s);
+        assert_eq!(floors.len(), 1);
+        assert_eq!(floors[0].polygons.len(), 2, "{floors:?}");
+        for p in &floors[0].polygons {
+            assert!((area(p) - 200.0).abs() < 0.5);
+        }
+    }
+}
