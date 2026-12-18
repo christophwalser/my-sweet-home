@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 
 /// Piece property with the threshold of a door, window or wall opening (our own, JSON).
 pub const THRESHOLD_PROPERTY: &str = "mySweetHome.threshold";
+/// Piece property of type `CONTENT` with the image of the threshold texture. Sweet Home 3D
+/// saves and renames content properties with the file, so this name wins over the one in
+/// `THRESHOLD_PROPERTY`.
+pub const THRESHOLD_TEXTURE_PROPERTY: &str = "mySweetHome.thresholdTexture";
 /// Piece property that marks a wall opening made by `wall_opening_add` (our own, JSON).
 pub const WALL_OPENING_PROPERTY: &str = "mySweetHome.wallOpening";
 /// Height of a stone threshold above the floor in cm, unless set.
@@ -65,7 +69,15 @@ fn property<'a>(piece: &'a Piece, name: &str) -> Option<&'a str> {
 
 /// The threshold set for `piece`, `None` if it is chosen automatically.
 pub fn threshold_of(piece: &Piece) -> Option<ThresholdData> {
-    serde_json::from_str(property(piece, THRESHOLD_PROPERTY)?).ok()
+    let mut data: ThresholdData =
+        serde_json::from_str(property(piece, THRESHOLD_PROPERTY)?).ok()?;
+    if let (Some(t), Some(image)) = (
+        &mut data.texture,
+        property(piece, THRESHOLD_TEXTURE_PROPERTY),
+    ) {
+        t.image = image.to_owned();
+    }
+    Some(data)
 }
 
 /// Whether `piece` is a wall opening made by `wall_opening_add`.
@@ -198,6 +210,17 @@ fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep
     let along: V = (cos, sin);
     let front: V = (-sin, cos);
     let center: V = (f64::from(a.x), f64::from(a.y));
+    // The middle of the piece's wall part: a door whose depth includes an open leaf has its
+    // center outside the wall, but its wall part stands in it
+    let depth = f64::from(a.depth);
+    let part = -depth / 2.0
+        + (f64::from(a.wall_distance.unwrap_or(0.0))
+            + f64::from(a.wall_thickness.unwrap_or(1.0)) / 2.0)
+            * depth;
+    let in_wall = [
+        (center.0 + front.0 * part) as f32,
+        (center.1 + front.1 * part) as f32,
+    ];
     let (wall, shape) = home.walls.iter().zip(shapes).find(|(w, s)| {
         let w = &w.attrs;
         let (dx, dy) = (
@@ -209,7 +232,7 @@ fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep
             && w.arc_extent.is_none_or(|e| e == 0.0)
             && len > 1e-3
             && ((dx * along.1 - dy * along.0) / len).abs() < 0.01
-            && point_in_polygon([a.x, a.y], &s.polygon())
+            && point_in_polygon(in_wall, &s.polygon())
     })?;
     let w = &wall.attrs;
     let thickness = f64::from(w.thickness);
@@ -489,6 +512,27 @@ mod tests {
     }
 
     #[test]
+    fn door_with_center_outside_wall_gets_doorstep() {
+        // Like Sweet Home 3D's eTeks#openDoor: depth 68 with the open leaf, the wall part
+        // (7.5 cm, 1 cm from the back) centered on the wall axis, so the piece center lies
+        // about 29 cm off the axis, outside the 20 cm wall.
+        let mut home = home();
+        if let Furniture::Piece(p) = &mut home.furniture[0] {
+            let a = &mut p.attrs;
+            a.depth = 68.0;
+            a.wall_thickness = Some(7.5 / 68.0);
+            a.wall_distance = Some(1.0 / 68.0);
+            // Wall part center = center + front * (-34 + 1 + 3.75); front is -x
+            a.x = 300.0 - 29.25;
+        }
+        let s = steps(&home);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].parts.len(), 1);
+        assert_eq!(s[0].parts[0].room.as_deref(), Some("right"));
+        assert!((area(&s[0].parts[0].polygon) - 1800.0).abs() < 0.5);
+    }
+
+    #[test]
     fn exterior_door_gets_stone_by_default() {
         let mut home = home();
         home.rooms.remove(1);
@@ -527,6 +571,29 @@ mod tests {
         assert_eq!(s[0].parts.len(), 1);
         assert_eq!(s[0].parts[0].room, None);
         assert_eq!(s[0].parts[0].top, 3.0);
+    }
+
+    #[test]
+    fn threshold_texture_image_comes_from_content_property() {
+        // Sweet Home 3D renames the content entries when it saves; it rewrites the content
+        // property but not the name inside our JSON
+        let mut home = home();
+        set_property(
+            &mut home,
+            THRESHOLD_PROPERTY,
+            r#"{"mode":"stone","height":2,"texture":{"role":null,"name":"Granite","image":"7","width":30,"height":30,"angle":null,"scale":null}}"#,
+        );
+        if let Furniture::Piece(p) = &mut home.furniture[0] {
+            p.properties.push(Property {
+                name: THRESHOLD_TEXTURE_PROPERTY.into(),
+                value: "3".into(),
+                kind: Some("CONTENT".into()),
+                ..Default::default()
+            });
+            let t = threshold_of(p).and_then(|t| t.texture).expect("no texture");
+            assert_eq!(t.image, "3");
+            assert_eq!(t.name, "Granite");
+        }
     }
 
     #[test]
