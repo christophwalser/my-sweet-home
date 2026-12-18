@@ -109,6 +109,33 @@ pub struct RoomFloor {
 
 type V = (f64, f64);
 
+/// Axis-aligned bounds of an outline.
+struct Bounds {
+    min: Pt,
+    max: Pt,
+}
+
+impl Bounds {
+    fn of(points: &[Pt]) -> Self {
+        let mut b = Bounds {
+            min: [f32::INFINITY; 2],
+            max: [f32::NEG_INFINITY; 2],
+        };
+        for p in points {
+            for k in 0..2 {
+                b.min[k] = b.min[k].min(p[k]);
+                b.max[k] = b.max[k].max(p[k]);
+            }
+        }
+        b
+    }
+
+    /// Whether the bounds share more than an edge.
+    fn overlaps(&self, other: &Bounds) -> bool {
+        (0..2).all(|k| self.min[k] < other.max[k] && other.min[k] < self.max[k])
+    }
+}
+
 fn to_geo(points: &[V]) -> Polygon<f64> {
     Polygon::new(LineString::from(points.to_vec()), vec![])
 }
@@ -297,6 +324,16 @@ fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep
 /// The floors of the rooms that reach into `doorsteps`, without them. Rooms that touch no
 /// doorstep are not listed.
 pub fn clipped_room_floors(home: &Home, doorsteps: &[Doorstep]) -> Vec<RoomFloor> {
+    // Parts with their bounds: only those that overlap the bounds of a room are cut from it,
+    // so a room far from every door costs no polygon operation
+    let cuts: Vec<(&Option<String>, Bounds, &[Pt])> = doorsteps
+        .iter()
+        .flat_map(|d| {
+            d.parts
+                .iter()
+                .map(move |p| (&d.level, Bounds::of(&p.polygon), p.polygon.as_slice()))
+        })
+        .collect();
     let mut out = Vec::new();
     for room in &home.rooms {
         let Some(id) = room.attrs.id.as_deref() else {
@@ -305,25 +342,27 @@ pub fn clipped_room_floors(home: &Home, doorsteps: &[Doorstep]) -> Vec<RoomFloor
         if room.points.len() < 3 {
             continue;
         }
-        let pts: Vec<V> = room
-            .points
+        let pts: Vec<Pt> = room.points.iter().map(|p| [p.x, p.y]).collect();
+        let bounds = Bounds::of(&pts);
+        let mut near = cuts
             .iter()
-            .map(|p| (f64::from(p.x), f64::from(p.y)))
+            .filter(|(level, b, _)| same_level(level, &room.attrs.level) && b.overlaps(&bounds))
+            .peekable();
+        if near.peek().is_none() {
+            continue;
+        }
+        let pts: Vec<V> = pts
+            .iter()
+            .map(|p| (f64::from(p[0]), f64::from(p[1])))
             .collect();
         let mut floor = MultiPolygon::new(vec![to_geo(&pts)]);
         let before = floor.unsigned_area();
-        for step in doorsteps
-            .iter()
-            .filter(|d| same_level(&d.level, &room.attrs.level))
-        {
-            for part in &step.parts {
-                let cut: Vec<V> = part
-                    .polygon
-                    .iter()
-                    .map(|q| (f64::from(q[0]), f64::from(q[1])))
-                    .collect();
-                floor = floor.difference(&MultiPolygon::new(vec![to_geo(&cut)]));
-            }
+        for (_, _, polygon) in near {
+            let cut: Vec<V> = polygon
+                .iter()
+                .map(|q| (f64::from(q[0]), f64::from(q[1])))
+                .collect();
+            floor = floor.difference(&MultiPolygon::new(vec![to_geo(&cut)]));
         }
         if before - floor.unsigned_area() <= MIN_AREA {
             continue;
