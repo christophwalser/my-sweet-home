@@ -7,8 +7,8 @@ use super::furniture::{find_piece_mut, set_property};
 use super::{non_empty, parse_color};
 use crate::registry::{CommandError, Registry};
 use msh_geometry::doorstep::{
-    DEFAULT_THRESHOLD_COLOR, DEFAULT_THRESHOLD_HEIGHT, THRESHOLD_PROPERTY, ThresholdData,
-    ThresholdMode, is_wall_opening, threshold_of,
+    DEFAULT_THRESHOLD_COLOR, DEFAULT_THRESHOLD_HEIGHT, THRESHOLD_PROPERTY,
+    THRESHOLD_TEXTURE_PROPERTY, ThresholdData, ThresholdMode, is_wall_opening, threshold_of,
 };
 use msh_model::PieceKind;
 use schemars::JsonSchema;
@@ -80,6 +80,7 @@ pub(super) fn register(r: &mut Registry) {
             };
             for id in &p.ids {
                 let piece = find_piece_mut(doc, id)?;
+                let mut image = None;
                 let value = if p.mode == Mode::Auto {
                     None
                 } else {
@@ -103,9 +104,22 @@ pub(super) fn register(r: &mut Registry) {
                             None => old.and_then(|t| t.texture),
                         },
                     };
+                    image = data.texture.as_ref().map(|t| t.image.clone());
                     Some(serde_json::to_string(&data).unwrap_or_default())
                 };
                 set_property(piece, THRESHOLD_PROPERTY, value);
+                // The image also as a content property, which Sweet Home 3D keeps with the file
+                piece
+                    .properties
+                    .retain(|pr| pr.name != THRESHOLD_TEXTURE_PROPERTY);
+                if let Some(image) = image {
+                    piece.properties.push(msh_model::Property {
+                        name: THRESHOLD_TEXTURE_PROPERTY.into(),
+                        value: image,
+                        kind: Some("CONTENT".into()),
+                        ..Default::default()
+                    });
+                }
             }
             Ok(json!({ "updated": p.ids }))
         },

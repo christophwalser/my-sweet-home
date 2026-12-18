@@ -10,6 +10,7 @@ use msh_model::{Furniture, Piece, PieceAttrs};
 use serde_json::{Value, json};
 
 const THRESHOLD_PROPERTY: &str = "mySweetHome.threshold";
+const THRESHOLD_TEXTURE_PROPERTY: &str = "mySweetHome.thresholdTexture";
 
 fn piece(doc: &Document, id: &str) -> Piece {
     let mut found = None;
@@ -182,6 +183,33 @@ fn texture_survives_save() {
         reopened.file.contents.iter().any(|c| c.name == image),
         "the texture image was not saved"
     );
+    // The image is also referenced by a content property, which Sweet Home 3D keeps (and
+    // renames) when it saves the file
+    let content = piece(&reopened, &id)
+        .properties
+        .into_iter()
+        .find(|p| p.name == THRESHOLD_TEXTURE_PROPERTY)
+        .expect("no content property");
+    assert_eq!(
+        (content.value.as_str(), content.kind.as_deref()),
+        (image.as_str(), Some("CONTENT"))
+    );
+
+    // Pasted into another home, the image comes along
+    run(&r, &mut doc, "edit_copy", json!({ "ids": [id] }));
+    run(&r, &mut doc, "home_new", json!({}));
+    let pasted = run(&r, &mut doc, "edit_paste", json!({}));
+    let new_id = pasted["ids"][0].as_str().unwrap().to_owned();
+    let p = piece(&doc, &new_id);
+    let pasted_image = msh_geometry::doorstep::threshold_of(&p)
+        .and_then(|t| t.texture)
+        .expect("no texture after paste")
+        .image;
+    assert!(
+        doc.file.contents.iter().any(|c| c.name == pasted_image),
+        "the texture image was not pasted"
+    );
+    let (mut doc, id) = (reopened, id);
     // An empty texture removes it
     run(
         &r,
@@ -190,4 +218,10 @@ fn texture_survives_save() {
         json!({ "ids": [id], "mode": "stone", "texture": "" }),
     );
     assert!(threshold(&doc, &id).unwrap().get("texture").is_none());
+    assert!(
+        !piece(&doc, &id)
+            .properties
+            .iter()
+            .any(|p| p.name == THRESHOLD_TEXTURE_PROPERTY)
+    );
 }

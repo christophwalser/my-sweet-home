@@ -86,6 +86,25 @@ try {
         javac -nowarn -cp $jar -d $out tools\compat\ReadHome.java
         & java '-Djava.awt.headless=true' -cp "$jar;$out" ReadHome $house
         if ($LASTEXITCODE -ne 0) { throw 'Sweet Home 3D cannot read the generated file' }
+        # Saved again by Sweet Home 3D, the threshold texture keeps its image: Sweet Home 3D
+        # renames content entries and rewrites content properties, not our JSON
+        javac -nowarn -cp $jar -d $out tools\compat\ResaveHome.java
+        $resaved = Join-Path $out 'mcp-house-resaved.sh3d'
+        & java '-Djava.awt.headless=true' -cp "$jar;$out" ResaveHome $house $resaved
+        if ($LASTEXITCODE -ne 0) { throw 'Sweet Home 3D cannot save the generated file' }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::OpenRead($resaved)
+        try {
+            $reader = New-Object IO.StreamReader(($zip.Entries | Where-Object { $_.FullName -eq 'Home.xml' }).Open())
+            $xml = $reader.ReadToEnd(); $reader.Close()
+            $m = [regex]::Match($xml, '<property name=.mySweetHome\.thresholdTexture. value=.([^''"]*). type=.CONTENT.')
+            if (-not $m.Success) { throw 'Sweet Home 3D dropped the content property of the threshold texture' }
+            $image = $m.Groups[1].Value
+            if (-not ($zip.Entries | Where-Object { $_.FullName -eq $image })) {
+                throw "Sweet Home 3D dropped the threshold texture image '$image'"
+            }
+            Write-Host "Threshold texture kept by Sweet Home 3D: $image"
+        } finally { $zip.Dispose() }
     }
     Write-Host 'MCP smoke test passed.' -ForegroundColor Green
 } finally { Pop-Location }

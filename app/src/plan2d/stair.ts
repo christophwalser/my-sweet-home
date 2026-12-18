@@ -116,11 +116,28 @@ export function isWallOpening(piece: Piece): boolean {
   return wallOpeningOf(piece) !== null;
 }
 
-/** The threshold set for a piece, or null if it is chosen automatically. */
-export const thresholdOf = parser<ThresholdData>(
+/**
+ * Piece property of type CONTENT with the image of the threshold texture. Sweet Home 3D saves
+ * and renames content properties with the file, so this name wins over the one in the JSON.
+ */
+export const THRESHOLD_TEXTURE_PROPERTY = "mySweetHome.thresholdTexture";
+
+const thresholdData = parser<ThresholdData>(
   THRESHOLD_PROPERTY,
   (j) => j.mode === "none" || j.mode === "stone",
 );
+const withContentImage = new WeakMap<Piece, ThresholdData | null>();
+
+/** The threshold set for a piece, or null if it is chosen automatically. */
+export function thresholdOf(piece: Piece): ThresholdData | null {
+  const known = withContentImage.get(piece);
+  if (known !== undefined) return known;
+  let data = thresholdData(piece);
+  const image = piece.properties?.find((pr) => pr.name === THRESHOLD_TEXTURE_PROPERTY)?.value;
+  if (data?.texture && image) data = { ...data, texture: { ...data.texture, image } };
+  withContentImage.set(piece, data);
+  return data;
+}
 
 /**
  * Places points given relative to the middle of a generated piece in the plan: moved, turned,

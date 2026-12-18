@@ -1791,13 +1791,17 @@ again from 180 cm up), and exact floors under doors. Design:
   only its cut-out. Tool "Wall opening…" in the stairs group: one click on a wall, size of the
   wall opening selected at the start or of the last one (preference `wallOpeningSize`).
 - **Doorsteps** (`msh_geometry::doorstep`). Under a door, window or wall opening at 0 cm
-  (within 0.01 cm) whose middle lies in a parallel straight wall, the cut goes through the whole
+  (within 0.01 cm) whose wall part has its middle in a parallel straight wall (a door whose depth
+  includes the open leaf has its own middle outside the wall), the cut goes through the whole
   wall and the part of the wall under it (wall polygon ∩ band of the cut width) is covered by a
   doorstep, so the ground no longer shows through on the lowest level. Rooms are looked up
   1 cm beyond each face of the wall. Threshold `mySweetHome.threshold`
   (`{mode, height, color, texture}`), set with `door_threshold_update`
   (`ids`, `mode: auto|none|stone`, `height` 0–20 cm, `color`, `texture` catalog ID or "");
-  `auto` removes the property. Automatically a door gets a stone threshold (2 cm, `#C8C8C8`) when
+  `auto` removes the property. The texture image is also kept in the piece property
+  `mySweetHome.thresholdTexture` of type `CONTENT`: Sweet Home 3D saves content properties with
+  the file and renames their entries, and copy/paste takes the image along; its name wins over
+  the one in the JSON. Automatically a door gets a stone threshold (2 cm, `#C8C8C8`) when
   exactly one side has a room (a door to the outside), otherwise none. Without a threshold the
   floor of the room behind the door covers the doorstep, so the floors change under the door
   leaf; a wall opening with rooms on both sides is split at the wall axis.
@@ -1813,7 +1817,8 @@ again from 180 cm up), and exact floors under doors. Design:
 - **Properties.** Section "Threshold" for doors, windows and wall openings at 0 cm, also for
   several selected together.
 - Checked with the original reader: `scripts/mcp-smoke.ps1` adds two wall openings and a textured
-  stone threshold and opens the file with `SweetHome3D.jar`.
+  stone threshold, opens the file with `SweetHome3D.jar`, saves it again with Sweet Home 3D
+  (`tools/compat/ResaveHome.java`) and checks that the threshold texture image is still there.
 
 ## 5. Feature scope (parity with SH3D 7.x)
 

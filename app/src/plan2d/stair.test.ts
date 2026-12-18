@@ -13,6 +13,9 @@ import {
   stairOf,
   stairStart,
   stairSymbol,
+  THRESHOLD_PROPERTY,
+  THRESHOLD_TEXTURE_PROPERTY,
+  thresholdOf,
   warningText,
 } from "./stair";
 
@@ -123,5 +126,32 @@ describe("floor openings in the plan", () => {
     // Stretched by another program: the outline follows the size of the piece
     const wide = opening({ width: 400 });
     close(openingOutline(wide, data)[1], [500, 150]);
+  });
+});
+
+describe("thresholds", () => {
+  it("takes the texture image from the content property", () => {
+    const texture = {
+      role: null,
+      name: "Granite",
+      image: "7",
+      width: 30,
+      height: 30,
+      angle: null,
+      scale: null,
+    };
+    const piece = makePiece(
+      {},
+      {
+        properties: [
+          {
+            name: THRESHOLD_PROPERTY,
+            value: JSON.stringify({ mode: "stone", height: 2, texture }),
+          },
+          { name: THRESHOLD_TEXTURE_PROPERTY, value: "3" },
+        ],
+      },
+    );
+    expect(thresholdOf(piece)?.texture).toEqual({ ...texture, image: "3" });
   });
 });

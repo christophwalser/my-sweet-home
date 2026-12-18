@@ -412,6 +412,11 @@ pub fn referenced_contents(home: &Home) -> HashSet<String> {
                     {
                         add(&Some(t.image));
                     }
+                    for pr in &p.properties {
+                        if pr.kind.as_deref() == Some("CONTENT") {
+                            add(&Some(pr.value.clone()));
+                        }
+                    }
                 }
                 Furniture::Group(g) => walk(&g.items, add),
             }

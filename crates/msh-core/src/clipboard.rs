@@ -379,6 +379,12 @@ impl Clipboard {
                                 tex(t, f);
                             }
                         }
+                        // Content properties, like the image of a threshold texture
+                        for pr in &mut p.properties {
+                            if pr.kind.as_deref() == Some("CONTENT") {
+                                f(&mut pr.value);
+                            }
+                        }
                     }
                     Furniture::Group(g) => walk(&mut g.items, f),
                 }
