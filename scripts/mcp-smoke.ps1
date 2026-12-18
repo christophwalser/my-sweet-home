@@ -62,6 +62,22 @@ try {
     if ($errors) { $errors | ForEach-Object { Write-Host ($_ | ConvertTo-Json -Depth 6) -ForegroundColor Red }; exit 1 }
     $image = ($parsed | Where-Object { $_.id -eq 7 }).result.content | Where-Object { $_.type -eq 'image' }
     [IO.File]::WriteAllBytes((Join-Path $out 'mcp-house.png'), [Convert]::FromBase64String($image.data))
+    $doorId = ($parsed | Where-Object { $_.id -eq 3 }).result.structuredContent.id
+
+    # Third session: a wall opening above the floor (like a gap in a shower wall), one on the
+    # floor, and a textured stone threshold under the door
+    $script:id = 0
+    $lines = @(
+        (Req 'initialize' @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'smoke'; version = '1' } }),
+        (Call 'home_open' @{ path = $house }),
+        (Call 'wall_opening_add' @{ wall_id = $wallId; offset = 350; width = 90; elevation = 120; height = 60 }),
+        (Call 'wall_opening_add' @{ wall_id = $wallId; offset = 700; width = 80; elevation = 0; height = 200 }),
+        (Call 'door_threshold_update' @{ ids = @($doorId); mode = 'stone'; height = 3; color = '#a0a0a0'; texture = 'eTeks#woodenFloor' }),
+        (Call 'home_save' @{})
+    )
+    $parsed = $lines | & .\target\debug\msh.exe mcp | ForEach-Object { $_ | ConvertFrom-Json }
+    $errors = $parsed | Where-Object { $_.error -or $_.result.isError }
+    if ($errors) { $errors | ForEach-Object { Write-Host ($_ | ConvertTo-Json -Depth 6) -ForegroundColor Red }; exit 1 }
     Write-Host "MCP session OK: $house"
 
     # Verify with the original Sweet Home 3D reader

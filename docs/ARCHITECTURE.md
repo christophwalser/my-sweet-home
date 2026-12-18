@@ -1775,6 +1775,46 @@ Package 9: open points of the packages 4, 5 and 8e.
 - Left open: the editor is still modal, the Escape steps in the other dialogs, placing several
   imported models in the home, the fields of the furniture import in the unit of the preferences.
 
+### 4.63 Wall openings and doorsteps (2026-12-18)
+
+Walls that are open only over part of their height (a shower wall from the floor to 120 cm and
+again from 180 cm up), and exact floors under doors. Design:
+`docs/superpowers/specs/2026-12-18-wall-openings-and-doorsteps-design.md`.
+
+- **Wall opening** (`wall_opening_add`: `wall_id`, `offset` of its middle along the wall, `width`,
+  `elevation`, `height`). A door or window piece bound to the wall, as deep as the wall, cut out on
+  both sides, whose model is only the reveal (four inner faces). Marked by the property
+  `mySweetHome.wallOpening`; `furniture.rs` keeps its depth at the wall thickness when the wall
+  changes. Sweet Home 3D has no bottom height for walls, so this is the only form it shows as
+  well: there it is a window without a frame. In the plan an opening above the floor keeps the
+  wall and is dashed over it; one from the floor up clears the wall like a door. In 3D it is
+  only its cut-out. Tool "Wall opening…" in the stairs group: one click on a wall, size of the
+  wall opening selected at the start or of the last one (preference `wallOpeningSize`).
+- **Doorsteps** (`msh_geometry::doorstep`). Under a door, window or wall opening at 0 cm
+  (within 0.01 cm) whose middle lies in a parallel straight wall, the cut goes through the whole
+  wall and the part of the wall under it (wall polygon ∩ band of the cut width) is covered by a
+  doorstep, so the ground no longer shows through on the lowest level. Rooms are looked up
+  1 cm beyond each face of the wall. Threshold `mySweetHome.threshold`
+  (`{mode, height, color, texture}`), set with `door_threshold_update`
+  (`ids`, `mode: auto|none|stone`, `height` 0–20 cm, `color`, `texture` catalog ID or "");
+  `auto` removes the property. Automatically a door gets a stone threshold (2 cm, `#C8C8C8`) when
+  exactly one side has a room (a door to the outside), otherwise none. Without a threshold the
+  floor of the room behind the door covers the doorstep, so the floors change under the door
+  leaf; a wall opening with rooms on both sides is split at the wall axis.
+- **Room floors** (`clipped_room_floors`). Rooms that reach into a doorstep (double-click rooms of
+  Sweet Home 3D include half the doorstep) are drawn without it, so the change stays under the
+  leaf. Only the floor in 3D changes; outlines, areas and the file stay as they are.
+- **Delivery.** `msh_core::patch::Derived` holds wall shapes, doorsteps and clipped room floors;
+  `HomeView` flattens it and patches send `doorsteps` and `roomFloors` as list patches by ID like
+  the wall shapes. `view3d/doorsteps.ts` builds slabs `doorstep:<piece id>` from the level's floor
+  thickness to the top of each part (a click selects the door); `buildRooms` takes the clipped
+  polygons. The plan fills doorstep parts with the room's floor or the threshold color with an
+  outline; the SVG/PDF export does the same.
+- **Properties.** Section "Threshold" for doors, windows and wall openings at 0 cm, also for
+  several selected together.
+- Checked with the original reader: `scripts/mcp-smoke.ps1` adds two wall openings and a textured
+  stone threshold and opens the file with `SweetHome3D.jar`.
+
 ## 5. Feature scope (parity with SH3D 7.x)
 
 Required (implemented in phases):
