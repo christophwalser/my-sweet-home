@@ -149,7 +149,8 @@ stands in a wall (parallel to it, center inside it), on a level shown in 3D.
     the floor (default 2 cm), with color (default light grey) or texture; the room side up to
     the leaf line is that room's floor. *Builder's call:* when the leaf line is the outer face
     (a door opening outwards, or set the wrong way round), the stone covers the whole wall
-    thickness instead of vanishing.
+    thickness instead of vanishing. Since the leaf line is always a wall face, the stone
+    covers the whole doorstep in every case; the plan implements it that way.
 - Result per piece: a list of parts `{polygon, top elevation, thickness, material}` where
   material is "floor of room X" or the threshold's color/texture. Delivered with the opened
   home and patched on change like `wall_shapes`; only doorsteps of changed doors, walls or
