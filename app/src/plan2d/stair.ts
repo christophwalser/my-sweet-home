@@ -4,7 +4,7 @@
 // with its walking line, and an opening as its dashed outline, crossed.
 
 import { t } from "../i18n";
-import type { Piece, Pt } from "../model";
+import type { Piece, Pt, Texture } from "../model";
 import type { RoofTexture } from "./roof";
 
 /** Piece property with what a stair was made from. */
@@ -93,6 +93,34 @@ export const openingOf = parser<OpeningData>(
 export function isOpening(piece: Piece): boolean {
   return openingOf(piece) !== null;
 }
+
+/** Piece property that marks a wall opening made by `wall_opening_add`. */
+export const WALL_OPENING_PROPERTY = "mySweetHome.wallOpening";
+/** Piece property with the threshold of a door, window or wall opening. */
+export const THRESHOLD_PROPERTY = "mySweetHome.threshold";
+/** Color of a stone threshold without one of its own. */
+export const DEFAULT_THRESHOLD_COLOR = "#C8C8C8";
+
+/** The threshold set for a piece (`msh_geometry::doorstep::ThresholdData`). */
+export type ThresholdData = {
+  mode: "none" | "stone";
+  height: number;
+  color?: string;
+  texture?: Texture;
+};
+
+const wallOpeningOf = parser<object>(WALL_OPENING_PROPERTY, () => true);
+
+/** Whether a piece is a wall opening made by `wall_opening_add`. */
+export function isWallOpening(piece: Piece): boolean {
+  return wallOpeningOf(piece) !== null;
+}
+
+/** The threshold set for a piece, or null if it is chosen automatically. */
+export const thresholdOf = parser<ThresholdData>(
+  THRESHOLD_PROPERTY,
+  (j) => j.mode === "none" || j.mode === "stone",
+);
 
 /**
  * Places points given relative to the middle of a generated piece in the plan: moved, turned,

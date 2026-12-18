@@ -12,6 +12,7 @@ import {
   type OpenedHome,
   type Piece,
   type Pt,
+  type Room,
   type Texture,
 } from "../model";
 import { holesAt, parseSvgPath, staircases } from "./staircase";
@@ -21,7 +22,7 @@ import { baseboardOf, baseboardPolygon } from "./wallSides";
 export type LevelInfo = { elevation: number; height: number; floorThickness: number };
 
 /** Floor thickness of homes without levels (Sweet Home 3D's default preference). */
-const DEFAULT_FLOOR_THICKNESS = 12;
+export const DEFAULT_FLOOR_THICKNESS = 12;
 /**
  * Walls of upper levels reach this far into the walls below. A gap, even of 1 mm, shows
  * as a dark crack where the wall tops meet; the tiny overlap is not visible.
@@ -53,7 +54,7 @@ export function colorOf(argb: number | null | undefined, fallback: number): THRE
 }
 
 /** Constant depth offset of floors (in depth buffer steps), see buildRooms. */
-const FLOOR_OFFSET_UNITS = 2;
+export const FLOOR_OFFSET_UNITS = 2;
 
 /** Repeating texture sized in centimeters (one image covers width × height cm). */
 export function loadTiledTexture(url: string, t: Texture, onLoad: () => void): THREE.Texture {
@@ -539,6 +540,57 @@ function wallMaterial(
 
 // ------------------------------------------------------------------ Rooms
 
+/**
+ * Materials of the floor of a room: its top (color or texture) and the edges of the slab (its
+ * color). Polygon offset: where furniture stands exactly on the floor, the furniture wins the
+ * depth test, so nothing flickers and nothing pokes through the floor. Constant only (no
+ * slope factor): at flat viewing angles a slope factor pushed floors behind the ground just
+ * below them, which then showed through.
+ */
+export function roomFloorMaterials(
+  opened: OpenedHome,
+  room: Room,
+  requestRender: () => void,
+): [THREE.Material, THREE.Material] {
+  const a = room.attrs;
+  const floorTexture = room.textures?.find((t) => t.role === "floorTexture");
+  const mat = surfaceMaterial(
+    {
+      color: floorTexture ? 0xffffff : colorOf(a.floor_color, 0xd8d2c4),
+      polygonOffset: true,
+      polygonOffsetFactor: 0,
+      polygonOffsetUnits: FLOOR_OFFSET_UNITS,
+    },
+    a.floor_shininess,
+  );
+  if (floorTexture) {
+    mat.map = loadTiledTexture(
+      docResourceUrl(opened.id, floorTexture.image),
+      floorTexture,
+      requestRender,
+    );
+  }
+  const edges = new THREE.MeshLambertMaterial({
+    color: colorOf(a.floor_color, 0xd8d2c4),
+    polygonOffset: true,
+    polygonOffsetFactor: 0,
+    polygonOffsetUnits: FLOOR_OFFSET_UNITS,
+  });
+  return [mat, edges];
+}
+
+/** Shapes of outlines in plan coordinates, each hole in the outline that contains it. */
+export function floorShapes(polygons: Pt[][], holes: Pt[][]): THREE.Shape[] {
+  const shapes = polygons.map(
+    (poly) => new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y))),
+  );
+  for (const hole of holes) {
+    const i = polygons.findIndex((poly) => hole.length > 0 && insidePolygon(hole[0], poly));
+    if (i >= 0) shapes[i].holes.push(new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y))));
+  }
+  return shapes;
+}
+
 export function buildRooms(
   opened: OpenedHome,
   levels: Map<string | null, LevelInfo>,
@@ -553,6 +605,9 @@ export function buildRooms(
   evaluator.useGroups = true;
   const ceilings: { level: string | null; points: Pt[]; ceilingY: number; mat: THREE.Material }[] =
     [];
+  const floors = new Map(
+    (opened.roomFloors ?? []).map((f) => [f.id, floorShapes(f.polygons, f.holes ?? [])]),
+  );
   for (const room of opened.home.rooms) {
     const a = room.attrs;
     if (!shown.has(a.level) || room.points.length < 3) continue;
@@ -566,40 +621,15 @@ export function buildRooms(
     const ceilingHoles = touching(holesAt(stairs, ceilingY), room.points);
 
     if (a.floor_visible !== false) {
-      const floorTexture = room.textures?.find((t) => t.role === "floorTexture");
-      // Polygon offset: where furniture stands exactly on the floor, the furniture wins the
-      // depth test, so nothing flickers and nothing pokes through the floor. Constant only
-      // (no slope factor): at flat viewing angles a slope factor pushed floors behind the
-      // ground just below them, which then showed through.
-      const mat = surfaceMaterial(
-        {
-          color: floorTexture ? 0xffffff : colorOf(a.floor_color, 0xd8d2c4),
-          polygonOffset: true,
-          polygonOffsetFactor: 0,
-          polygonOffsetUnits: FLOOR_OFFSET_UNITS,
-        },
-        a.floor_shininess,
-      );
-      if (floorTexture) {
-        mat.map = loadTiledTexture(
-          docResourceUrl(opened.id, floorTexture.image),
-          floorTexture,
-          requestRender,
-        );
-      }
+      const [mat, edges] = roomFloorMaterials(opened, room, requestRender);
       // The floor is a slab with the level's floor thickness below the level elevation (like
-      // Sweet Home 3D); its edges get the plain floor color
-      const slab = new THREE.ExtrudeGeometry(shape, {
+      // Sweet Home 3D); its edges get the plain floor color. A room that reaches into
+      // doorsteps leaves them to the doorsteps (`floors`, see view3d/doorsteps.ts).
+      const slab = new THREE.ExtrudeGeometry(floors.get(a.id ?? "") ?? shape, {
         depth: Math.max(level?.floorThickness ?? DEFAULT_FLOOR_THICKNESS, 0.1),
         bevelEnabled: false,
       });
       slab.rotateX(Math.PI / 2); // (x, y, z) → (x, -z, y): top at 0, bottom at -thickness
-      const edges = new THREE.MeshLambertMaterial({
-        color: colorOf(a.floor_color, 0xd8d2c4),
-        polygonOffset: true,
-        polygonOffsetFactor: 0,
-        polygonOffsetUnits: FLOOR_OFFSET_UNITS,
-      });
       const floorGeometry =
         floorHoles.length > 0 ? cutOut(evaluator, slab, floorHoles, [mat, edges]) : slab;
       const floor = new THREE.Mesh(floorGeometry, [mat, edges]);

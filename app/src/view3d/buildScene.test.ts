@@ -137,4 +137,52 @@ describe("buildRooms", () => {
     // A wall up to the ceiling needs none
     expect(caps(h(null))).toEqual([]);
   });
+
+  it("builds the floor of a room clipped by doorsteps from its pieces", () => {
+    const room = makeRoom(
+      [
+        [0, 0],
+        [300, 0],
+        [300, 40],
+        [0, 40],
+      ],
+      { id: "r", ceiling_visible: false },
+    );
+    const home = makeHome({ rooms: [room] });
+    const floorOf = (o: OpenedHome) =>
+      buildRooms(o, levelInfos(home), visibleLevels(home, null), () => {}).children.find(
+        (c) => c.name === "floor:r",
+      ) as THREE.Mesh;
+    // A doorstep from x 100 to 200 cuts the room in two
+    const clipped: OpenedHome = {
+      ...opened(home),
+      roomFloors: [
+        {
+          id: "r",
+          polygons: [
+            [
+              [0, 0],
+              [100, 0],
+              [100, 40],
+              [0, 40],
+            ],
+            [
+              [200, 0],
+              [300, 0],
+              [300, 40],
+              [200, 40],
+            ],
+          ],
+        },
+      ],
+    };
+    const xs = (m: THREE.Mesh) => {
+      const pos = m.geometry.getAttribute("position");
+      const out = new Set<number>();
+      for (let i = 0; i < pos.count; i++) out.add(Math.round(pos.getX(i)));
+      return [...out].sort((a, b) => a - b);
+    };
+    expect(xs(floorOf(opened(home)))).toEqual([0, 300]);
+    expect(xs(floorOf(clipped))).toEqual([0, 100, 200, 300]);
+  });
 });
