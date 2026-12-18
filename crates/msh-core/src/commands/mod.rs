@@ -33,6 +33,7 @@ mod stair;
 mod sun;
 mod surface;
 mod text;
+mod threshold;
 mod view;
 mod visit;
 mod wall;
@@ -59,6 +60,7 @@ pub(crate) fn register_all(r: &mut Registry) {
     stair::register(r);
     opening::register(r);
     wall_opening::register(r);
+    threshold::register(r);
     surface::register(r);
     furniture::register(r);
     group::register(r);
