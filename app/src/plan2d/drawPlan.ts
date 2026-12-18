@@ -826,9 +826,14 @@ function drawDoorOrWindow(
   const icons = input.icons;
   const opening = wallOpeningDrawing(p);
   if (opening === "dashed") {
-    // Above the cut height of the plan: the wall stays, the opening is dashed over it
+    // Above the cut height of the plan: the wall stays, lightened, and the opening is dashed
+    // over it (its long sides lie on the faces of the wall)
     ctx.save();
     pieceTransform(ctx, p);
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = colors.background;
+    ctx.fillRect(-w / 2, -d / 2, w, d);
+    ctx.globalAlpha = 1;
     ctx.lineWidth = px;
     ctx.setLineDash([4 * px, 3 * px]);
     ctx.strokeStyle = colors.wallStroke;

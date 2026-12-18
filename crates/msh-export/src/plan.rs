@@ -823,10 +823,10 @@ fn draw_door_or_window(
     let opening = is_wall_opening(p);
     if opening && a.elevation_or_default().abs() > 0.01 {
         // A wall opening above the floor lies above the cut height of the plan: the wall
-        // stays, the opening is dashed over it
+        // stays, lightened, and the opening is dashed over it
         let _ = write!(
             s,
-            r#"<rect transform="{transform}" x="{}" y="{}" width="{w}" height="{d}" fill="none" stroke="{WALL_STROKE}" stroke-width="{thin}" stroke-dasharray="{} {}"/>"#,
+            r#"<rect transform="{transform}" x="{}" y="{}" width="{w}" height="{d}" fill="{BACKGROUND}" fill-opacity="0.5" stroke="{WALL_STROKE}" stroke-width="{thin}" stroke-dasharray="{} {}"/>"#,
             -w / 2.0,
             -d / 2.0,
             thin * 4.0,

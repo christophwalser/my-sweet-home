@@ -113,6 +113,8 @@ mod tests {
     fn a_raised_wall_opening_is_dashed_over_the_wall() {
         let svg = plan_svg(&wall_with(Some(120.0), None), &PlanOptions::default());
         assert!(svg.contains("stroke-dasharray"));
+        // The wall under it is lightened, so the opening shows along its whole length
+        assert!(svg.contains(r##"fill="#ffffff" fill-opacity="0.5""##), "{svg}");
         // The wall is not cleared under it
         assert!(
             !svg.contains(r##"<rect x="-45" y="-10" width="90" height="20" fill="#ffffff"/>"##)
