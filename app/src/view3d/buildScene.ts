@@ -54,7 +54,7 @@ export function colorOf(argb: number | null | undefined, fallback: number): THRE
 }
 
 /** Constant depth offset of floors (in depth buffer steps), see buildRooms. */
-export const FLOOR_OFFSET_UNITS = 2;
+const FLOOR_OFFSET_UNITS = 2;
 
 /** Repeating texture sized in centimeters (one image covers width × height cm). */
 export function loadTiledTexture(url: string, t: Texture, onLoad: () => void): THREE.Texture {

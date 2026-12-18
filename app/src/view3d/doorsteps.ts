@@ -10,11 +10,28 @@ import { forEachPiece } from "../model";
 import { DEFAULT_THRESHOLD_COLOR, thresholdOf } from "../plan2d/stair";
 import {
   DEFAULT_FLOOR_THICKNESS,
-  FLOOR_OFFSET_UNITS,
   type LevelInfo,
   loadTiledTexture,
   roomFloorMaterials,
 } from "./buildScene";
+
+/**
+ * Depth offset of doorsteps: pulled towards the camera. Walls of upper levels reach down through
+ * the floor slab, so the cut of a door at 0 cm leaves a face of the wall exactly at the top of
+ * the doorstep; the doorstep has to win there (floors are pushed back instead, so furniture
+ * standing on them wins).
+ */
+const DOORSTEP_OFFSET_UNITS = -2;
+
+/** The materials with the depth offset of doorsteps. */
+function inFront(materials: [THREE.Material, THREE.Material]): [THREE.Material, THREE.Material] {
+  for (const m of materials) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = 0;
+    m.polygonOffsetUnits = DOORSTEP_OFFSET_UNITS;
+  }
+  return materials;
+}
 
 /** Materials of a stone threshold: its top (color or texture) and its edges. */
 function thresholdMaterials(
@@ -27,7 +44,7 @@ function thresholdMaterials(
   const params = {
     polygonOffset: true,
     polygonOffsetFactor: 0,
-    polygonOffsetUnits: FLOOR_OFFSET_UNITS,
+    polygonOffsetUnits: DOORSTEP_OFFSET_UNITS,
   };
   const top = new THREE.MeshLambertMaterial({ ...params, color });
   if (data?.texture) {
@@ -61,9 +78,11 @@ export function buildDoorsteps(
     const thickness = Math.max(level?.floorThickness ?? DEFAULT_FLOOR_THICKNESS, 0.1);
     for (const part of step.parts) {
       const room = part.room ? rooms.get(part.room) : undefined;
-      const materials = room
-        ? roomFloorMaterials(opened, room, requestRender)
-        : thresholdMaterials(opened, pieces.get(step.id), requestRender);
+      const materials = inFront(
+        room
+          ? roomFloorMaterials(opened, room, requestRender)
+          : thresholdMaterials(opened, pieces.get(step.id), requestRender),
+      );
       const shape = new THREE.Shape(part.polygon.map(([x, y]) => new THREE.Vector2(x, y)));
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: part.top + thickness,

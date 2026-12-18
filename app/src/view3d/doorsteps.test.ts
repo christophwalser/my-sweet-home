@@ -80,6 +80,37 @@ describe("buildDoorsteps", () => {
     expect(mat.color.getHexString()).toBe("336699");
   });
 
+  it("wins the depth test over the cut face of a wall reaching down through the floor", () => {
+    // Walls of upper levels reach down through the floor slab, so the cut of a door at 0 cm
+    // leaves a face of the wall exactly at the top of the doorstep
+    const room = makeRoom(
+      [
+        [310, 0],
+        [600, 0],
+        [600, 300],
+        [310, 300],
+      ],
+      { id: "right" },
+    );
+    const home = makeHome({ rooms: [room], furniture: [door()] });
+    const group = build(home, [
+      {
+        id: "door1",
+        level: null,
+        parts: [
+          { polygon: square, top: 0, room: "right" },
+          { polygon: square, top: 2, room: null },
+        ],
+      },
+    ]);
+    for (const mesh of group.children as THREE.Mesh[]) {
+      for (const m of mesh.material as THREE.Material[]) {
+        expect(m.polygonOffset).toBe(true);
+        expect(m.polygonOffsetUnits).toBeLessThan(0);
+      }
+    }
+  });
+
   it("selects the door when its doorstep is clicked", () => {
     const home = makeHome({ furniture: [door()] });
     const group = build(home, [
