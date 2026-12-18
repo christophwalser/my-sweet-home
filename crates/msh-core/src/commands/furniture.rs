@@ -1205,6 +1205,8 @@ pub(super) fn refit_openings(home: &mut msh_model::Home, old: &[(String, f32)]) 
                         walk(&mut g.items, wall, u, len, wall_angle, old_thickness)
                     }
                     Furniture::Piece(p) => {
+                        // A wall opening always fills the whole wall
+                        let opening = msh_geometry::doorstep::is_wall_opening(p);
                         let a = &mut p.attrs;
                         if p.kind != PieceKind::DoorOrWindow
                             || a.level != wall.level
@@ -1222,7 +1224,11 @@ pub(super) fn refit_openings(home: &mut msh_model::Home, old: &[(String, f32)]) 
                             && (0.0..=len).contains(&t)
                             && across <= old_thickness / 2.0 + 0.5
                         {
-                            let natural = catalog_depth(a);
+                            let natural = if opening {
+                                Some(wall.thickness)
+                            } else {
+                                catalog_depth(a)
+                            };
                             fit_in_wall(a, wall, natural);
                         }
                     }
