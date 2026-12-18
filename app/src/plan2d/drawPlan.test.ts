@@ -13,6 +13,7 @@ import {
 import {
   backgroundImageOf,
   boundsCenter,
+  doorstepLook,
   labelCenter,
   levelAbove,
   levelBelow,
@@ -20,8 +21,78 @@ import {
   roomLabelPositions,
   sameLevel,
   underlayLevel,
+  wallOpeningDrawing,
 } from "./drawPlan";
 import { pointInPolygon } from "./interaction";
+import { THRESHOLD_PROPERTY, WALL_OPENING_PROPERTY } from "./stair";
+
+describe("wallOpeningDrawing", () => {
+  const opening = (elevation: number) =>
+    makePiece(
+      { id: "o", elevation },
+      { kind: "DoorOrWindow", properties: [{ name: WALL_OPENING_PROPERTY, value: "{}" }] },
+    );
+
+  it("leaves doors and windows as they are", () => {
+    expect(wallOpeningDrawing(makePiece({ id: "d" }, { kind: "DoorOrWindow" }))).toBeNull();
+  });
+
+  it("draws a raised opening dashed over the wall", () => {
+    expect(wallOpeningDrawing(opening(120))).toBe("dashed");
+  });
+
+  it("clears the wall under an opening from the floor", () => {
+    expect(wallOpeningDrawing(opening(0))).toBe("cleared");
+  });
+});
+
+describe("doorstepLook", () => {
+  const room = makeRoom(
+    [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+    ],
+    { id: "r", floor_color: 0xff336699 },
+  );
+  const home = makeHome({ rooms: [room] });
+  const polygon: Pt[] = [
+    [0, 0],
+    [1, 0],
+    [1, 1],
+  ];
+
+  it("takes the floor of the room of a part", () => {
+    expect(doorstepLook({ polygon, top: 0, room: "r" }, home, undefined)).toEqual({
+      kind: "room",
+      room,
+    });
+  });
+
+  it("gives a threshold its own color or the default", () => {
+    const door = makePiece(
+      { id: "d" },
+      {
+        kind: "DoorOrWindow",
+        properties: [
+          { name: THRESHOLD_PROPERTY, value: '{"mode":"stone","height":2,"color":"#806040"}' },
+        ],
+      },
+    );
+    expect(doorstepLook({ polygon, top: 2, room: null }, home, door)).toEqual({
+      kind: "threshold",
+      color: "#806040",
+    });
+    expect(doorstepLook({ polygon, top: 2, room: null }, home, undefined)).toEqual({
+      kind: "threshold",
+      color: "#C8C8C8",
+    });
+  });
+
+  it("has nothing to show for a room that is gone", () => {
+    expect(doorstepLook({ polygon, top: 0, room: "gone" }, home, undefined)).toBeNull();
+  });
+});
 
 describe("sameLevel", () => {
   it("shows everything without a selected level", () => {

@@ -7,6 +7,8 @@ import {
   type BackgroundImage,
   backgroundScale,
   cssColor,
+  type Doorstep,
+  type DoorstepPart,
   forEachPiece,
   type Home,
   hiddenInPlan,
@@ -32,7 +34,15 @@ import { type DimensionStyle, dimensionStyle, formatDimension } from "./dimensio
 import { distanceToSegment, pointInPolygon } from "./interaction";
 import { type RoofData, roofLines, roofOf } from "./roof";
 import type { SectionCut } from "./section";
-import { openingOf, openingOutline, stairOf, stairSymbol } from "./stair";
+import {
+  DEFAULT_THRESHOLD_COLOR,
+  isWallOpening,
+  openingOf,
+  openingOutline,
+  stairOf,
+  stairSymbol,
+  thresholdOf,
+} from "./stair";
 
 export type ViewTransform = { scale: number; offsetX: number; offsetY: number };
 
@@ -76,7 +86,33 @@ export type PlanInput = {
   topView?: (p: Piece) => CanvasImageSource | null;
   /** Cut through a piece at a height above its bottom, or null while it is computed */
   section?: (p: Piece, height: number) => SectionCut | null;
+  /** The floor under doors at floor level (`OpenedHome.doorsteps`) */
+  doorsteps?: Doorstep[];
 };
+
+/**
+ * How the plan draws a wall opening made by `wall_opening_add`: one above the floor lies
+ * above the plan's cut height, so the wall stays and the opening is dashed over it; one from
+ * the floor up clears the wall like a door. Null for other pieces.
+ */
+export function wallOpeningDrawing(p: Piece): "dashed" | "cleared" | null {
+  if (!isWallOpening(p)) return null;
+  return Math.abs(p.attrs.elevation ?? 0) > 0.01 ? "dashed" : "cleared";
+}
+
+/** What covers a part of a doorstep: the floor of a room or a threshold of a color. */
+export function doorstepLook(
+  part: DoorstepPart,
+  home: Home,
+  piece: Piece | undefined,
+): { kind: "room"; room: Room } | { kind: "threshold"; color: string } | null {
+  if (part.room === null) {
+    const data = piece ? thresholdOf(piece) : null;
+    return { kind: "threshold", color: data?.color ?? DEFAULT_THRESHOLD_COLOR };
+  }
+  const room = home.rooms.find((r) => r.attrs.id === part.room);
+  return room ? { kind: "room", room } : null;
+}
 
 /**
  * Area to fit the plan of a level to: the building, that is its walls. Without walls, all rooms,
@@ -325,16 +361,7 @@ export function drawPlan(
     );
     ctx.closePath();
     if (room.attrs.floor_visible !== false) {
-      const texture = monochrome
-        ? undefined
-        : room.textures?.find((t) => t.role === "floorTexture");
-      const img = texture ? input.icons.get(texture.image) : undefined;
-      const pattern = texture && img ? texturePattern(ctx, img, texture) : null;
-      ctx.fillStyle =
-        pattern ??
-        (room.attrs.floor_color !== null && !monochrome
-          ? cssColor(room.attrs.floor_color, colors.roomFill)
-          : colors.roomFill);
+      ctx.fillStyle = roomFill(ctx, room, input, colors, monochrome);
       ctx.globalAlpha = ROOM_ALPHA;
       ctx.fill();
       ctx.globalAlpha = 1;
@@ -737,6 +764,57 @@ function drawRoof(
   ctx.setLineDash([]);
 }
 
+/** Fill of the floor of a room: its texture or color, or the plain fill in monochrome plans. */
+function roomFill(
+  ctx: CanvasRenderingContext2D,
+  room: Room,
+  input: PlanInput,
+  colors: PlanColors,
+  monochrome: boolean,
+): string | CanvasPattern {
+  const texture = monochrome ? undefined : room.textures?.find((t) => t.role === "floorTexture");
+  const img = texture ? input.icons.get(texture.image) : undefined;
+  const pattern = texture && img ? texturePattern(ctx, img, texture) : null;
+  return (
+    pattern ??
+    (room.attrs.floor_color !== null && !monochrome
+      ? cssColor(room.attrs.floor_color, colors.roomFill)
+      : colors.roomFill)
+  );
+}
+
+/** The doorstep of a door at floor level: the floors of the rooms beside it or its threshold. */
+function drawDoorstep(
+  ctx: CanvasRenderingContext2D,
+  p: Piece,
+  input: PlanInput,
+  colors: PlanColors,
+  px: number,
+): void {
+  const step = input.doorsteps?.find((d) => d.id === p.attrs.id);
+  if (!step) return;
+  const monochrome = usePreferences.getState().roomRendering === "monochrome";
+  for (const part of step.parts) {
+    const look = doorstepLook(part, input.home, p);
+    if (!look || (look.kind === "room" && look.room.attrs.floor_visible === false)) continue;
+    ctx.beginPath();
+    tracePath(ctx, part.polygon);
+    ctx.closePath();
+    if (look.kind === "room") {
+      ctx.fillStyle = roomFill(ctx, look.room, input, colors, monochrome);
+      ctx.globalAlpha = ROOM_ALPHA;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = monochrome ? colors.background : look.color;
+      ctx.fill();
+      ctx.lineWidth = px;
+      ctx.strokeStyle = colors.wallStroke;
+      ctx.stroke();
+    }
+  }
+}
+
 function drawDoorOrWindow(
   ctx: CanvasRenderingContext2D,
   p: Piece,
@@ -746,6 +824,18 @@ function drawDoorOrWindow(
 ): void {
   const { width: w, depth: d } = p.attrs;
   const icons = input.icons;
+  const opening = wallOpeningDrawing(p);
+  if (opening === "dashed") {
+    // Above the cut height of the plan: the wall stays, the opening is dashed over it
+    ctx.save();
+    pieceTransform(ctx, p);
+    ctx.lineWidth = px;
+    ctx.setLineDash([4 * px, 3 * px]);
+    ctx.strokeStyle = colors.wallStroke;
+    ctx.strokeRect(-w / 2, -d / 2, w, d);
+    ctx.restore();
+    return;
+  }
   // The opening goes through the whole wall, as in the 3D view: clear the walls across the
   // width of the piece (a reveal where the piece is thinner than the wall)
   const { home, wallShapes, levelId } = input;
@@ -778,7 +868,12 @@ function drawDoorOrWindow(
   // Opening in the wall, with the frame seen from above
   ctx.fillStyle = colors.background;
   ctx.fillRect(-w / 2, -d / 2, w, d);
-  const top = input.topView?.(p) ?? null;
+  ctx.restore();
+  drawDoorstep(ctx, p, input, colors, px);
+  ctx.save();
+  pieceTransform(ctx, p);
+  // A wall opening has no frame to show (its model is the reveal, for Sweet Home 3D)
+  const top = opening ? null : (input.topView?.(p) ?? null);
   if (top) ctx.drawImage(top, -w / 2, -d / 2, w, d);
   if (p.attrs.model_mirrored) ctx.scale(-1, 1);
   ctx.lineWidth = px;
@@ -801,7 +896,7 @@ function drawDoorOrWindow(
     ctx.closePath();
     ctx.stroke();
   }
-  if (!p.sashes?.length && !top) {
+  if (!p.sashes?.length && !top && !opening) {
     const img = p.attrs.icon ? icons.get(p.attrs.icon) : undefined;
     if (img?.complete && img.naturalWidth > 0) ctx.drawImage(img, -w / 2, -d / 2, w, d);
   }
