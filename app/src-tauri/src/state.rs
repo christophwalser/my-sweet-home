@@ -6,8 +6,8 @@
 //! that was focused last.
 
 use crate::resources::LibraryStore;
-use msh_core::{Document, Registry};
 use msh_core::patch::Derived;
+use msh_core::{Document, Registry};
 use msh_model::Home;
 use serde::Serialize;
 use serde_json::Value;
@@ -70,7 +70,7 @@ impl ActiveDoc {
         let base = self.seq;
         self.seq += 1;
         let update = match &self.sent {
-            Some(sent) if sent.id == self.id => HomeUpdate::Patch(HomePatch {
+            Some(sent) if sent.id == self.id => HomeUpdate::Patch(Box::new(HomePatch {
                 id: self.id,
                 base,
                 seq: self.seq,
@@ -87,7 +87,7 @@ impl ActiveDoc {
                     &sent.derived,
                     &derived,
                 ),
-            }),
+            })),
             _ => HomeUpdate::Full(Box::new(HomeView::of(self))),
         };
         self.sent = Some(Sent {
@@ -104,7 +104,7 @@ impl ActiveDoc {
 #[serde(untagged)]
 pub enum HomeUpdate {
     Full(Box<HomeView>),
-    Patch(HomePatch),
+    Patch(Box<HomePatch>),
 }
 
 /// The changes of a home since the state `base` (see `msh_core::patch`).
