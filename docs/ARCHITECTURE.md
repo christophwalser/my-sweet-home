@@ -1807,6 +1807,9 @@ again from 180 cm up), and exact floors under doors. Design:
   exactly one side has a room (a door to the outside), otherwise none. Without a threshold the
   floor of the room behind the door covers the doorstep, so the floors change under the door
   leaf; a wall opening with rooms on both sides is split at the wall axis.
+  A door goes through every wall it touches, so in a double wall (parallel walls at most 10 cm
+  apart) or over the joint of two walls in line its doorstep spans all of them and the rooms are
+  looked up beyond them; the floors still meet under the leaf.
 - **Room floors** (`clipped_room_floors`). Rooms that reach into a doorstep (double-click rooms of
   Sweet Home 3D include half the doorstep) are drawn without it, so the change stays under the
   leaf. Only the floor in 3D changes; outlines, areas and the file stay as they are.

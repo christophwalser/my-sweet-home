@@ -8,6 +8,9 @@
 //! behind the door; a wall opening has no leaf and is split along the wall axis. Rooms that
 //! already reach into a doorstep are clipped by it (`clipped_room_floors`); their stored
 //! outlines and areas stay as they are.
+//!
+//! A door goes through all walls it touches. Its doorstep therefore spans a double wall, and the
+//! rooms are looked up beyond it; a wall opening goes only through its own wall.
 
 use crate::{Pt, WallShape, point_in_polygon, round_cm};
 use geo::{Area, BooleanOps, LineString, MultiPolygon, Polygon};
@@ -30,6 +33,11 @@ pub const DEFAULT_THRESHOLD_COLOR: &str = "#C8C8C8";
 const ON_FLOOR: f32 = 0.01;
 /// Smallest area that counts (cm²).
 const MIN_AREA: f64 = 0.01;
+/// Parallel walls at most this far apart (cm) are one double wall, e.g. masonry and the
+/// insulation or facing in front of it.
+const WALL_GAP: f64 = 10.0;
+/// Walls whose axes are at most this far apart (cm) are one wall in line.
+const IN_LINE: f64 = 1.0;
 
 /// What lies under the leaf of a door.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,16 +198,31 @@ fn room_at<'a>(home: &'a Home, level: &Option<String>, p: V) -> Option<&'a str> 
 /// Doorsteps of all doors, windows and wall openings at 0 cm that stand in a straight wall
 /// parallel to them. `shapes` are the outlines of the walls of `home` (`wall_shapes`).
 pub fn doorsteps(home: &Home, shapes: &[WallShape]) -> Vec<Doorstep> {
+    let thickest = home
+        .walls
+        .iter()
+        .map(|w| f64::from(w.attrs.thickness))
+        .fold(1.0, f64::max);
     let mut out = Vec::new();
     home.for_each_piece(|p| {
-        if let Some(d) = doorstep(home, shapes, p) {
+        if let Some(d) = doorstep(home, shapes, thickest, p) {
             out.push(d);
         }
     });
     out
 }
 
-fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep> {
+/// A straight wall parallel to a piece and under its width.
+struct NearWall<'a> {
+    shape: &'a WallShape,
+    /// Its axis, measured from the middle of the piece towards its front
+    axis: f64,
+    half: f64,
+    /// Whether it lies under the middle of the cut (not only under an end of it)
+    middle: bool,
+}
+
+fn doorstep(home: &Home, shapes: &[WallShape], thickest: f64, piece: &Piece) -> Option<Doorstep> {
     let a = &piece.attrs;
     if piece.kind != PieceKind::DoorOrWindow || a.elevation_or_default().abs() > ON_FLOOR {
         return None;
@@ -221,21 +244,6 @@ fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep
         (center.0 + front.0 * part) as f32,
         (center.1 + front.1 * part) as f32,
     ];
-    let (wall, shape) = home.walls.iter().zip(shapes).find(|(w, s)| {
-        let w = &w.attrs;
-        let (dx, dy) = (
-            f64::from(w.x_end - w.x_start),
-            f64::from(w.y_end - w.y_start),
-        );
-        let len = dx.hypot(dy);
-        same_level(&w.level, &a.level)
-            && w.arc_extent.is_none_or(|e| e == 0.0)
-            && len > 1e-3
-            && ((dx * along.1 - dy * along.0) / len).abs() < 0.01
-            && point_in_polygon(in_wall, &s.polygon())
-    })?;
-    let w = &wall.attrs;
-    let thickness = f64::from(w.thickness);
     // Middle of the cut along the piece (as the 3D view cuts it)
     let width = f64::from(a.width);
     let cut_width = width * f64::from(a.wall_width.unwrap_or(1.0));
@@ -245,55 +253,117 @@ fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep
         local_x = -local_x;
     }
     let cut = (center.0 + local_x * along.0, center.1 + local_x * along.1);
-    // The same point on the wall axis
-    let (wx, wy) = (f64::from(w.x_start), f64::from(w.y_start));
-    let off = (cut.0 - wx) * front.0 + (cut.1 - wy) * front.1;
-    let axis = (cut.0 - off * front.0, cut.1 - off * front.1);
-    let reach = thickness + f64::from(a.depth) + 1.0;
     let half = cut_width / 2.0;
+    let near: Vec<NearWall> = home
+        .walls
+        .iter()
+        .zip(shapes)
+        .filter_map(|(w, shape)| {
+            let w = &w.attrs;
+            if !same_level(&w.level, &a.level) || w.arc_extent.is_some_and(|e| e != 0.0) {
+                return None;
+            }
+            let start = (f64::from(w.x_start) - cut.0, f64::from(w.y_start) - cut.1);
+            let (dx, dy) = (
+                f64::from(w.x_end - w.x_start),
+                f64::from(w.y_end - w.y_start),
+            );
+            let len = dx.hypot(dy);
+            if len <= 1e-3 || ((dx * along.1 - dy * along.0) / len).abs() >= 0.01 {
+                return None;
+            }
+            let t0 = start.0 * along.0 + start.1 * along.1;
+            let t1 = t0 + dx * along.0 + dy * along.1;
+            let (from, to) = (t0.min(t1), t0.max(t1));
+            // The axis of the wall abreast of the middle of the cut
+            let t = (-t0 / (t1 - t0)).clamp(0.0, 1.0);
+            let (x, y) = (start.0 + dx * t, start.1 + dy * t);
+            (from < half && to > -half).then(|| NearWall {
+                shape,
+                axis: x * front.0 + y * front.1,
+                half: f64::from(w.thickness) / 2.0,
+                middle: from <= 0.0 && to >= 0.0,
+            })
+        })
+        .collect();
+    // The wall the piece stands in
+    let host = near
+        .iter()
+        .filter(|w| point_in_polygon(in_wall, &w.shape.polygon()))
+        .min_by(|v, w| (v.axis - part).abs().total_cmp(&(w.axis - part).abs()))?;
+    let opening = is_wall_opening(piece);
+    // The walls the piece goes through, with the faces of the double wall they form
+    let reach = depth / 2.0 + thickest + 5.0; // as deep as the 3D view cuts
+    let (mut lo, mut hi) = (host.axis - host.half, host.axis + host.half);
+    let mut through = vec![host];
+    let mut rest: Vec<&NearWall> = near
+        .iter()
+        .filter(|w| !std::ptr::eq(*w, host))
+        .filter(|w| {
+            if opening {
+                (w.axis - host.axis).abs() <= IN_LINE
+            } else {
+                w.axis - w.half < reach && w.axis + w.half > -reach
+            }
+        })
+        .collect();
+    while let Some(i) = rest
+        .iter()
+        .position(|w| w.axis - w.half <= hi + WALL_GAP && w.axis + w.half >= lo - WALL_GAP)
+    {
+        let w = rest.swap_remove(i);
+        if w.middle {
+            lo = lo.min(w.axis - w.half);
+            hi = hi.max(w.axis + w.half);
+        }
+        through.push(w);
+    }
+    // Part of the cut between two distances from the middle of the piece towards its front
+    let beside = |t: f64, d: f64| {
+        (
+            cut.0 + along.0 * t + front.0 * d,
+            cut.1 + along.1 * t + front.1 * d,
+        )
+    };
     let band = |from: f64, to: f64| {
         to_geo(&[
-            (
-                axis.0 - along.0 * half + front.0 * from,
-                axis.1 - along.1 * half + front.1 * from,
-            ),
-            (
-                axis.0 + along.0 * half + front.0 * from,
-                axis.1 + along.1 * half + front.1 * from,
-            ),
-            (
-                axis.0 + along.0 * half + front.0 * to,
-                axis.1 + along.1 * half + front.1 * to,
-            ),
-            (
-                axis.0 - along.0 * half + front.0 * to,
-                axis.1 - along.1 * half + front.1 * to,
-            ),
+            beside(-half, from),
+            beside(half, from),
+            beside(half, to),
+            beside(-half, to),
         ])
     };
-    let wall_poly = to_geo(
-        &shape
+    let far = reach + 2.0 * thickest + WALL_GAP;
+    let across = band(-far, far);
+    let mut whole = MultiPolygon::new(vec![]);
+    for w in &through {
+        let outline: Vec<V> = w
+            .shape
             .polygon()
             .iter()
             .map(|q| (f64::from(q[0]), f64::from(q[1])))
-            .collect::<Vec<_>>(),
-    );
-    let whole = wall_poly.intersection(&band(-reach, reach));
+            .collect();
+        whole = whole.union(&to_geo(&outline).intersection(&across));
+    }
+    // Close the seams and small gaps between the walls of a double wall
+    let mut faces: Vec<(f64, f64)> = through
+        .iter()
+        .filter(|w| w.middle)
+        .map(|w| (w.axis - w.half, w.axis + w.half))
+        .collect();
+    faces.sort_by(|v, w| v.0.total_cmp(&w.0));
+    let mut end = lo;
+    for (i, (from, to)) in faces.into_iter().enumerate() {
+        if i > 0 && from > end - 0.01 {
+            whole = whole.union(&band(end - 0.01, from + 0.01));
+        }
+        end = end.max(to);
+    }
     if whole.unsigned_area() < MIN_AREA {
         return None;
     }
-    let beside = thickness / 2.0 + 1.0;
-    let front_room = room_at(
-        home,
-        &a.level,
-        (axis.0 + front.0 * beside, axis.1 + front.1 * beside),
-    );
-    let back_room = room_at(
-        home,
-        &a.level,
-        (axis.0 - front.0 * beside, axis.1 - front.1 * beside),
-    );
-    let opening = is_wall_opening(piece);
+    let front_room = room_at(home, &a.level, beside(0.0, hi + 1.0));
+    let back_room = room_at(home, &a.level, beside(0.0, lo - 1.0));
     let set = threshold_of(piece);
     let mode = match &set {
         Some(t) => t.mode,
@@ -311,28 +381,36 @@ fn doorstep(home: &Home, shapes: &[WallShape], piece: &Piece) -> Option<Doorstep
             let height = set.map_or(DEFAULT_THRESHOLD_HEIGHT, |t| t.height);
             parts.extend(outlines(&whole).into_iter().map(|p| part(p, height, None)));
         }
-        ThresholdMode::None if opening && front_room.is_some() && back_room.is_some() => {
-            let front_half = wall_poly.intersection(&band(0.0, reach));
-            let back_half = wall_poly.intersection(&band(-reach, 0.0));
-            parts.extend(
-                outlines(&front_half)
-                    .into_iter()
-                    .map(|p| part(p, 0.0, front_room)),
-            );
-            parts.extend(
-                outlines(&back_half)
-                    .into_iter()
-                    .map(|p| part(p, 0.0, back_room)),
-            );
-        }
         ThresholdMode::None => {
-            // A door's leaf lies at the front face: the room behind it reaches up to it
-            let room = back_room.or(front_room)?;
-            parts.extend(
-                outlines(&whole)
-                    .into_iter()
-                    .map(|p| part(p, 0.0, Some(room))),
-            );
+            // The floors meet under the leaf of a door, which lies at the front face of its
+            // wall (the room behind it reaches up to there), and in the middle of a wall opening
+            let meet = if opening {
+                host.axis
+            } else {
+                host.axis + host.half
+            };
+            match (front_room, back_room) {
+                (Some(front_room), Some(back_room)) if opening || hi > meet + 0.01 => {
+                    for (area, room) in
+                        [(band(meet, far), front_room), (band(-far, meet), back_room)]
+                    {
+                        let covered = whole.intersection(&area);
+                        parts.extend(
+                            outlines(&covered)
+                                .into_iter()
+                                .map(|p| part(p, 0.0, Some(room))),
+                        );
+                    }
+                }
+                _ => {
+                    let room = back_room.or(front_room)?;
+                    parts.extend(
+                        outlines(&whole)
+                            .into_iter()
+                            .map(|p| part(p, 0.0, Some(room))),
+                    );
+                }
+            }
         }
     }
     (!parts.is_empty()).then(|| Doorstep {
@@ -530,6 +608,112 @@ mod tests {
         assert_eq!(s[0].parts.len(), 1);
         assert_eq!(s[0].parts[0].room.as_deref(), Some("right"));
         assert!((area(&s[0].parts[0].polygon) - 1800.0).abs() < 0.5);
+    }
+
+    /// A second wall of 20 cm parallel to the wall of `home()`, with its axis at `x`.
+    fn add_wall(home: &mut Home, x: f32) {
+        let mut w = home.walls[0].clone();
+        w.attrs.id = format!("w{x}");
+        w.attrs.x_start = x;
+        w.attrs.x_end = x;
+        home.walls.push(w);
+    }
+
+    /// Area of the doorstep by what covers it, sorted by room.
+    fn covers(home: &Home) -> Vec<(String, f32)> {
+        let mut sum = std::collections::BTreeMap::new();
+        for p in steps(home).iter().flat_map(|s| &s.parts) {
+            *sum.entry(p.room.clone().unwrap_or("stone".into()))
+                .or_insert(0.0) += area(&p.polygon);
+        }
+        sum.into_iter()
+            .map(|(k, v): (_, f32)| (k, v.round()))
+            .collect()
+    }
+
+    #[test]
+    fn door_through_double_wall_covers_both_walls() {
+        // Second wall behind the door: the back room reaches through both walls to the leaf
+        let mut behind = home();
+        add_wall(&mut behind, 320.0);
+        behind.rooms[1] = rect("right", 330.0, 0.0, 600.0, 300.0);
+        assert_eq!(covers(&behind), [("right".into(), 3600.0)]);
+        // Second wall in front of the leaf: the floors still meet under the leaf
+        let mut before = home();
+        add_wall(&mut before, 280.0);
+        before.rooms[0] = rect("left", 0.0, 0.0, 270.0, 300.0);
+        let want = [("left".into(), 1800.0), ("right".into(), 1800.0)];
+        assert_eq!(covers(&before), want);
+    }
+
+    #[test]
+    fn sloping_double_wall_leaves_no_seam() {
+        for deg in [17.0_f32, 45.0, 133.0] {
+            let mut home = home();
+            add_wall(&mut home, 320.0);
+            home.rooms[1] = rect("right", 330.0, 0.0, 600.0, 300.0);
+            let (sin, cos) = deg.to_radians().sin_cos();
+            let turn =
+                |x: &mut f32, y: &mut f32| (*x, *y) = (*x * cos - *y * sin, *x * sin + *y * cos);
+            for w in &mut home.walls {
+                turn(&mut w.attrs.x_start, &mut w.attrs.y_start);
+                turn(&mut w.attrs.x_end, &mut w.attrs.y_end);
+            }
+            for p in home.rooms.iter_mut().flat_map(|r| &mut r.points) {
+                turn(&mut p.x, &mut p.y);
+            }
+            if let Furniture::Piece(p) = &mut home.furniture[0] {
+                turn(&mut p.attrs.x, &mut p.attrs.y);
+                p.attrs.angle = p.attrs.angle.map(|a| a + deg.to_radians());
+            }
+            let s = steps(&home);
+            assert_eq!(s[0].parts.len(), 1, "{deg}: {:?}", s[0].parts);
+            assert!((area(&s[0].parts[0].polygon) - 3600.0).abs() < 2.0, "{deg}");
+        }
+    }
+
+    #[test]
+    fn door_to_outside_through_double_wall_gets_stone_under_both() {
+        let mut home = home();
+        add_wall(&mut home, 320.0);
+        home.rooms.remove(1);
+        assert_eq!(covers(&home), [("stone".into(), 3600.0)]);
+    }
+
+    #[test]
+    fn small_gap_between_double_walls_is_covered() {
+        let mut home = home();
+        add_wall(&mut home, 324.0);
+        home.rooms[1] = rect("right", 334.0, 0.0, 600.0, 300.0);
+        assert_eq!(covers(&home), [("right".into(), 3960.0)]);
+    }
+
+    #[test]
+    fn separate_wall_near_a_door_is_not_part_of_the_doorstep() {
+        let mut home = home();
+        add_wall(&mut home, 350.0);
+        assert_eq!(covers(&home), [("right".into(), 1800.0)]);
+    }
+
+    #[test]
+    fn wall_opening_in_double_wall_covers_only_its_own_wall() {
+        let mut home = home();
+        add_wall(&mut home, 320.0);
+        home.walls.reverse();
+        home.rooms[1] = rect("right", 330.0, 0.0, 600.0, 300.0);
+        set_property(&mut home, WALL_OPENING_PROPERTY, r#"{"version":1}"#);
+        assert_eq!(covers(&home), [("left".into(), 1800.0)]);
+    }
+
+    #[test]
+    fn doorstep_covers_both_walls_at_a_joint() {
+        let mut home = home();
+        home.walls[0].attrs.y_end = 150.0;
+        let mut w = home.walls[0].clone();
+        w.attrs.id = "w2".into();
+        (w.attrs.y_start, w.attrs.y_end) = (150.0, 300.0);
+        home.walls.push(w);
+        assert_eq!(covers(&home), [("right".into(), 1800.0)]);
     }
 
     #[test]
