@@ -11,6 +11,7 @@ export type SceneElement = { id: string; kind: ElementKind };
 
 const PREFIXES: [string, ElementKind][] = [
   ["piece:", "furniture"],
+  ["doorstep:", "furniture"],
   ["wall:", "wall"],
   ["baseboard:", "wall"],
   ["wallCeiling:", "wall"],

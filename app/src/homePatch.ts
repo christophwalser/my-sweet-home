@@ -3,7 +3,7 @@
 // state it has instead of receiving the whole home again. Everything that did not change
 // stays the same object, so the views redo only what changed.
 
-import type { OpenedHome, WallShape } from "./model";
+import type { Doorstep, OpenedHome, RoomFloor, WallShape } from "./model";
 
 /** Changes of a list whose elements have IDs. */
 export type ListPatch = {
@@ -31,6 +31,8 @@ export type HomePatch = {
     /** Changed lists of elements by the name of their field */
     lists: Record<string, ListPatch>;
     wallShapes?: ListPatch;
+    doorsteps?: ListPatch;
+    roomFloors?: ListPatch;
   };
 };
 
@@ -92,10 +94,28 @@ export function applyPatch(prev: OpenedHome, patch: HomePatch): OpenedHome | nul
     if (!after) return null;
     wallShapes = after;
   }
+  let doorsteps = prev.doorsteps;
+  if (patch.changes.doorsteps) {
+    const after = patchList<Doorstep>(prev.doorsteps ?? [], patch.changes.doorsteps, (d) => d.id);
+    if (!after) return null;
+    doorsteps = after;
+  }
+  let roomFloors = prev.roomFloors;
+  if (patch.changes.roomFloors) {
+    const after = patchList<RoomFloor>(
+      prev.roomFloors ?? [],
+      patch.changes.roomFloors,
+      (f) => f.id,
+    );
+    if (!after) return null;
+    roomFloors = after;
+  }
   return {
     ...prev,
     home: home as unknown as OpenedHome["home"],
     wallShapes,
+    doorsteps,
+    roomFloors,
     seq: patch.seq,
     path: patch.path,
     modified: patch.modified,

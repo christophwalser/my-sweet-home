@@ -21,6 +21,7 @@ import {
 } from "./fields";
 import { type SelectionGroup, selectionGroups, selectionItems } from "./selectionItems";
 import TextureField from "./TextureField";
+import ThresholdSection, { hasThreshold } from "./ThresholdSection";
 
 type Run = (command: string, params: Record<string, unknown>) => Promise<unknown>;
 
@@ -514,6 +515,9 @@ export default function MultiPanel({
       {walls.length > 0 && <WallsSection walls={walls} home={home} run={run} />}
       {rooms.length > 0 && <RoomsSection rooms={rooms} run={run} />}
       {pieces.length > 0 && <FurnitureSection pieces={pieces} run={run} />}
+      {pieces.length > 0 && pieces.every(hasThreshold) && (
+        <ThresholdSection pieces={pieces} run={run} />
+      )}
       {guides.length > 0 && <RulersSection guides={guides} home={home} run={run} />}
       <SelectionList home={home} selection={selection} />
     </>

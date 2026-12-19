@@ -19,6 +19,7 @@ import { levelGuides } from "../plan2d/guides";
 import { isRoof } from "../plan2d/roof";
 import { addRoof, startRoofRectangle } from "../plan2d/roofTool";
 import { startOpening, startStair } from "../plan2d/stairTool";
+import { startWallOpening } from "../plan2d/wallOpeningTool";
 import { newHomeParams, prefs, usePreferences } from "../preferences";
 import { clearRecentHomes, recentHomes, recentLabel, removeRecentHome } from "../recentHomes";
 import { type Tool, useStore, VISITOR_ID } from "../store";
@@ -818,6 +819,15 @@ const LIST: Command[] = [
     enabled: hasHome,
     run: startOpening,
   },
+  {
+    id: "wallOpening.add",
+    label: t("Wall opening…"),
+    icon: "opening",
+    hint: t("A rectangular hole in a wall, e.g. a niche or a pass-through: click on a wall"),
+    keywords: "niche pass-through hatch recess gap partial wall shower cut-out",
+    enabled: hasHome,
+    run: startWallOpening,
+  },
   // Levels
   {
     id: "level.add",
@@ -1405,6 +1415,7 @@ export const MENUS: Menu[] = [
       cmd("stair.addU"),
       cmd("stair.addSpiral"),
       cmd("opening.add"),
+      cmd("wallOpening.add"),
       { kind: "heading", label: t("Annotate") },
       cmd("tool.dimension"),
       cmd("tool.dimchain"),

@@ -17,7 +17,7 @@ import { VIEW3D_PREFIX } from "../layout/view3dWindow";
 import { forEachPiece, type Home, hiddenIn3d, type Piece } from "../model";
 import { perfMark, perfOn, perfScene } from "../perfMarks";
 import { isRoof } from "../plan2d/roof";
-import { isOpening } from "../plan2d/stair";
+import { isOpening, isWallOpening } from "../plan2d/stair";
 import { usePreferences } from "../preferences";
 import { poseParams, useStore, type ViewMode } from "../store";
 import Icon from "../ui/Icon";
@@ -35,6 +35,7 @@ import {
   WallGeometryCache,
 } from "./buildScene";
 import { applyPose, type CameraPose, cameraDirection, cameraPose, verticalFov } from "./camera";
+import { buildDoorsteps } from "./doorsteps";
 import { buildGlb } from "./gltfExport";
 import type { Lens } from "./lens";
 import {
@@ -929,6 +930,7 @@ export default function View3D() {
       ground: THREE.Mesh;
       walls: THREE.Group;
       rooms: THREE.Group;
+      doorsteps: THREE.Group;
       annotations: THREE.Object3D;
     } | null = null;
     const doors: Piece[] = [];
@@ -957,8 +959,12 @@ export default function View3D() {
           c.walls.commit();
           return walls;
         }),
-        rooms: reuse("rooms", [...base, h.rooms, h.walls, ...stairs], () =>
+        rooms: reuse("rooms", [...base, h.rooms, h.walls, opened.roomFloors, ...stairs], () =>
           buildRooms(opened, levels, shown, c.requestRender),
+        ),
+        // The floor under doors at floor level: from the rooms beside them or a threshold
+        doorsteps: reuse("doorsteps", [...base, h.rooms, opened.doorsteps, ...doors], () =>
+          buildDoorsteps(opened, levels, shown, c.requestRender),
         ),
         annotations: reuse("annotations", [...base, h.labels, h.dimension_lines, h.polylines], () =>
           buildAnnotations(h, levels, shown),
@@ -992,15 +998,15 @@ export default function View3D() {
     c.sky = built.sky;
     if (c.sky) c.content.add(c.sky);
     c.content.add(built.ground);
-    const { walls, rooms } = built;
-    for (const g of [walls, rooms]) {
+    const { walls, rooms, doorsteps } = built;
+    for (const g of [walls, rooms, doorsteps]) {
       g.traverse((o) => {
         // Ceilings would darken the whole interior in the aerial view
         o.castShadow = !o.name.startsWith("ceiling:");
         o.receiveShadow = true;
       });
     }
-    c.content.add(walls, rooms, built.annotations);
+    c.content.add(walls, rooms, doorsteps, built.annotations);
 
     const furniture = new THREE.Group();
     furniture.name = "furniture";
@@ -1012,6 +1018,8 @@ export default function View3D() {
       // A floor opening is only its cut-out here: the floors around the hole show its edge
       // (its model, the edge of the hole, is for Sweet Home 3D)
       if (isOpening(p)) return;
+      // A wall opening is only its cut-out here: the cut wall shows the reveal itself
+      if (isWallOpening(p)) return;
       const base = (levels.get(p.attrs.level) ?? levels.get(null))?.elevation ?? 0;
       const object =
         (p.attrs.id ? kept.get(p.attrs.id) : undefined) ??

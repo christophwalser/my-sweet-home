@@ -95,6 +95,8 @@ export type Preferences = {
   vatEnabled: boolean;
   /** VAT in percent given to pieces whose price is set without one */
   defaultVatPercent: number;
+  /** Size of the next wall opening: the one added or selected last */
+  wallOpeningSize: { width: number; elevation: number; height: number };
 };
 
 const KEY = "msh.preferences";
@@ -139,6 +141,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   currency: "",
   vatEnabled: false,
   defaultVatPercent: 0,
+  wallOpeningSize: { width: 90, elevation: 120, height: 60 },
 };
 
 function load(): Preferences {

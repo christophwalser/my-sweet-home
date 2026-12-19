@@ -407,6 +407,16 @@ pub fn referenced_contents(home: &Home) -> HashSet<String> {
                             add(&Some(t.image.clone()));
                         }
                     }
+                    // The texture of a threshold is kept in a property of our own
+                    if let Some(t) = msh_geometry::doorstep::threshold_of(p).and_then(|t| t.texture)
+                    {
+                        add(&Some(t.image));
+                    }
+                    for pr in &p.properties {
+                        if pr.kind.as_deref() == Some("CONTENT") {
+                            add(&Some(pr.value.clone()));
+                        }
+                    }
                 }
                 Furniture::Group(g) => walk(&g.items, add),
             }

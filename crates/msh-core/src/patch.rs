@@ -6,6 +6,7 @@
 //! That keeps the transfer and the work of the window small, however large the home is.
 
 use msh_geometry::WallShape;
+use msh_geometry::doorstep::{Doorstep, RoomFloor};
 use msh_model::{Furniture, Home};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -32,11 +33,58 @@ pub struct HomeChanges {
     pub lists: BTreeMap<&'static str, ListPatch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wall_shapes: Option<ListPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doorsteps: Option<ListPatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room_floors: Option<ListPatch>,
 }
 
 impl HomeChanges {
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty() && self.lists.is_empty() && self.wall_shapes.is_none()
+        self.fields.is_empty()
+            && self.lists.is_empty()
+            && self.wall_shapes.is_none()
+            && self.doorsteps.is_none()
+            && self.room_floors.is_none()
+    }
+}
+
+/// What a window gets computed from the home: the outlines of the walls, the doorsteps under
+/// doors at floor level and the floors of rooms clipped by them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Derived {
+    pub wall_shapes: Vec<WallShape>,
+    pub doorsteps: Vec<Doorstep>,
+    pub room_floors: Vec<RoomFloor>,
+}
+
+impl Derived {
+    pub fn of(home: &Home) -> Self {
+        let wall_shapes = msh_geometry::wall_shapes(home);
+        let doorsteps = msh_geometry::doorstep::doorsteps(home, &wall_shapes);
+        let room_floors = msh_geometry::doorstep::clipped_room_floors(home, &doorsteps);
+        Self {
+            wall_shapes,
+            doorsteps,
+            room_floors,
+        }
+    }
+}
+
+/// Patch of a list of derived elements with an `id`, all of them if their IDs are not unique.
+fn derived_patch<T: PartialEq + Serialize>(
+    prev: &[T],
+    next: &[T],
+    id: impl Fn(&T) -> &str,
+) -> Option<ListPatch> {
+    match list_patch(prev, next, |e| Some(id(e))) {
+        Some(Ok(patch)) => Some(patch),
+        Some(Err(_)) => Some(ListPatch {
+            order: Some(next.iter().map(|e| id(e).to_owned()).collect()),
+            changed: next.iter().map(value).collect(),
+        }),
+        None => None,
     }
 }
 
@@ -82,12 +130,12 @@ fn list_patch<T: PartialEq + Serialize>(
     }))
 }
 
-/// The changes that turn `prev` (with the wall outlines `prev_shapes`) into `next`.
+/// The changes that turn `prev` (with what is derived from it, `prev_derived`) into `next`.
 pub fn home_changes(
     prev: &Home,
     next: &Home,
-    prev_shapes: &[WallShape],
-    next_shapes: &[WallShape],
+    prev_derived: &Derived,
+    next_derived: &Derived,
 ) -> HomeChanges {
     let mut out = HomeChanges::default();
     macro_rules! field {
@@ -131,14 +179,14 @@ pub fn home_changes(
     list!(polylines, |p| p.attrs.id.as_deref());
     list!(dimension_lines, |d| d.attrs.id.as_deref());
     list!(labels, |l| l.attrs.id.as_deref());
-    out.wall_shapes = match list_patch(prev_shapes, next_shapes, |s| Some(s.id.as_str())) {
-        Some(Ok(patch)) => Some(patch),
-        // Outlines without unique IDs: all of them, in order
-        Some(Err(_)) => Some(ListPatch {
-            order: Some(next_shapes.iter().map(|s| s.id.clone()).collect()),
-            changed: next_shapes.iter().map(value).collect(),
-        }),
-        None => None,
-    };
+    out.wall_shapes = derived_patch(&prev_derived.wall_shapes, &next_derived.wall_shapes, |s| {
+        s.id.as_str()
+    });
+    out.doorsteps = derived_patch(&prev_derived.doorsteps, &next_derived.doorsteps, |d| {
+        d.id.as_str()
+    });
+    out.room_floors = derived_patch(&prev_derived.room_floors, &next_derived.room_floors, |f| {
+        f.id.as_str()
+    });
     out
 }

@@ -472,6 +472,7 @@ export default function PlanView() {
     return {
       home: opened.home,
       wallShapes: opened.wallShapes,
+      doorsteps: opened.doorsteps,
       levelId: opened.home.levels.length ? levelId : null,
       icons,
       topView: furnitureTopView ? (p) => topView(p, opened.id, redraw) : undefined,

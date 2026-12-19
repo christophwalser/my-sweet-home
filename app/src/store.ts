@@ -275,6 +275,8 @@ export function applyHome(received: OpenedHome, patched = false): void {
           ...received,
           home: { ...shareStructure(prev.home, received.home) },
           wallShapes: shareStructure(prev.wallShapes, received.wallShapes),
+          doorsteps: shareStructure(prev.doorsteps, received.doorsteps),
+          roomFloors: shareStructure(prev.roomFloors, received.roomFloors),
         }
       : received;
   // Keep only selected elements that still exist (e.g. after undo or delete)

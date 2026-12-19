@@ -69,6 +69,68 @@ mod tests {
         }
     }
 
+    /// One wall with a piece in it: a door, or a wall opening at an elevation.
+    fn wall_with(opening: Option<f32>, threshold: Option<&str>) -> Home {
+        use msh_geometry::doorstep::{THRESHOLD_PROPERTY, WALL_OPENING_PROPERTY};
+        use msh_model::{Furniture, Piece, PieceAttrs, PieceKind, Property};
+        let mut home = one_wall();
+        let mut properties = Vec::new();
+        if opening.is_some() {
+            properties.push(Property {
+                name: WALL_OPENING_PROPERTY.into(),
+                value: r#"{"version":1}"#.into(),
+                ..Default::default()
+            });
+        }
+        if let Some(t) = threshold {
+            properties.push(Property {
+                name: THRESHOLD_PROPERTY.into(),
+                value: t.into(),
+                ..Default::default()
+            });
+        }
+        home.furniture.push(Furniture::Piece(Box::new(Piece {
+            kind: PieceKind::DoorOrWindow,
+            attrs: PieceAttrs {
+                id: Some("o".into()),
+                name: "Opening".into(),
+                x: 200.0,
+                width: 90.0,
+                depth: 20.0,
+                height: 100.0,
+                elevation: opening,
+                wall_thickness: Some(1.0),
+                wall_distance: Some(0.0),
+                ..Default::default()
+            },
+            properties,
+            ..Default::default()
+        })));
+        home
+    }
+
+    #[test]
+    fn a_raised_wall_opening_is_dashed_over_the_wall() {
+        let svg = plan_svg(&wall_with(Some(120.0), None), &PlanOptions::default());
+        assert!(svg.contains("stroke-dasharray"));
+        // The wall under it is lightened, so the opening shows along its whole length
+        assert!(
+            svg.contains(r##"fill="#ffffff" fill-opacity="0.5""##),
+            "{svg}"
+        );
+        // The wall is not cleared under it
+        assert!(
+            !svg.contains(r##"<rect x="-45" y="-10" width="90" height="20" fill="#ffffff"/>"##)
+        );
+    }
+
+    #[test]
+    fn a_stone_threshold_is_drawn_in_its_color() {
+        let stone = r##"{"mode":"stone","height":2,"color":"#806040"}"##;
+        let svg = plan_svg(&wall_with(None, Some(stone)), &PlanOptions::default());
+        assert!(svg.contains(r##"fill="#806040""##), "{svg}");
+    }
+
     #[test]
     fn plan_of_one_wall_renders_to_png() {
         let svg = plan_svg(&one_wall(), &PlanOptions::default());

@@ -4,6 +4,9 @@
 //! labels and the compass.
 
 use crate::dimension::{DimensionStyle, EndMark, dimension_style};
+use msh_geometry::doorstep::{
+    DEFAULT_THRESHOLD_COLOR, Doorstep, doorsteps, is_wall_opening, threshold_of,
+};
 use msh_geometry::wall_shapes;
 use msh_model::{Color, Furniture, Home, Piece, PieceKind, TextStyle};
 use std::collections::HashMap;
@@ -218,13 +221,8 @@ pub fn draw_plan(home: &Home, opts: &PlanOptions) -> PlanDrawing {
         let pts: Vec<[f32; 2]> = r.points.iter().map(|p| [p.x, p.y]).collect();
         let fill = if r.attrs.floor_visible == Some(false) {
             "none".to_string()
-        } else if let Some(id) = floor_texture(r).and_then(|t| defs.texture(t, &opts.images)) {
-            format!("url(#{id})")
         } else {
-            r.attrs
-                .floor_color
-                .map(css_color)
-                .unwrap_or_else(|| ROOM_FILL.into())
+            room_fill(&mut defs, r, opts)
         };
         let _ = write!(
             s,
@@ -325,9 +323,13 @@ pub fn draw_plan(home: &Home, opts: &PlanOptions) -> PlanDrawing {
         let _ = write!(s, r#"<polygon points="{pts}" fill="{fill}"/>"#);
     }
 
-    // Doors and windows on top of the walls
+    // Doors and windows on top of the walls, with the floor under those at floor level
+    let steps = doorsteps(home, &shapes);
     for p in pieces.iter().filter(|p| p.kind == PieceKind::DoorOrWindow) {
-        draw_door_or_window(&mut s, &mut defs, p, opts, thin);
+        let step = steps
+            .iter()
+            .find(|d| p.attrs.id.as_deref() == Some(d.id.as_str()));
+        draw_door_or_window(&mut s, &mut defs, home, p, step, opts, thin);
     }
 
     for line in roofs.iter().flatten() {
@@ -752,7 +754,58 @@ fn draw_piece(s: &mut String, defs: &mut Defs, p: &Piece, opts: &PlanOptions, th
     );
 }
 
-fn draw_door_or_window(s: &mut String, defs: &mut Defs, p: &Piece, opts: &PlanOptions, thin: f32) {
+/// The floor under a door at floor level: the floors of the rooms beside it or its threshold.
+fn draw_doorstep(
+    s: &mut String,
+    defs: &mut Defs,
+    home: &Home,
+    p: &Piece,
+    step: &Doorstep,
+    opts: &PlanOptions,
+    thin: f32,
+) {
+    for part in &step.parts {
+        let pts = points(&part.polygon);
+        match &part.room {
+            None => {
+                let color = threshold_of(p)
+                    .and_then(|t| t.color)
+                    .unwrap_or_else(|| DEFAULT_THRESHOLD_COLOR.into());
+                let _ = write!(
+                    s,
+                    r#"<polygon points="{pts}" fill="{color}" stroke="{WALL_STROKE}" stroke-width="{thin}"/>"#
+                );
+            }
+            Some(id) => {
+                let Some(r) = home
+                    .rooms
+                    .iter()
+                    .find(|r| r.attrs.id.as_deref() == Some(id.as_str()))
+                else {
+                    continue;
+                };
+                if r.attrs.floor_visible == Some(false) {
+                    continue;
+                }
+                let fill = room_fill(defs, r, opts);
+                let _ = write!(
+                    s,
+                    r#"<polygon points="{pts}" fill="{fill}" fill-opacity="{ROOM_ALPHA}"/>"#
+                );
+            }
+        }
+    }
+}
+
+fn draw_door_or_window(
+    s: &mut String,
+    defs: &mut Defs,
+    home: &Home,
+    p: &Piece,
+    step: Option<&Doorstep>,
+    opts: &PlanOptions,
+    thin: f32,
+) {
     let images = &opts.images;
     let a = &p.attrs;
     let (w, d) = (a.width, a.depth);
@@ -761,18 +814,49 @@ fn draw_door_or_window(s: &mut String, defs: &mut Defs, p: &Piece, opts: &PlanOp
     } else {
         ""
     };
-    let _ = write!(
-        s,
-        r#"<g transform="translate({} {}) rotate({}){mirror}" stroke="{FURNITURE_STROKE}" stroke-width="{thin}"><rect x="{}" y="{}" width="{w}" height="{d}" fill="{BACKGROUND}"/>"#,
+    let transform = format!(
+        "translate({} {}) rotate({}){mirror}",
         a.x,
         a.y,
-        a.angle_or_default().to_degrees(),
+        a.angle_or_default().to_degrees()
+    );
+    let opening = is_wall_opening(p);
+    if opening && a.elevation_or_default().abs() > 0.01 {
+        // A wall opening above the floor lies above the cut height of the plan: the wall
+        // stays, lightened, and the opening is dashed over it
+        let _ = write!(
+            s,
+            r#"<rect transform="{transform}" x="{}" y="{}" width="{w}" height="{d}" fill="{BACKGROUND}" fill-opacity="0.5" stroke="{WALL_STROKE}" stroke-width="{thin}" stroke-dasharray="{} {}"/>"#,
+            -w / 2.0,
+            -d / 2.0,
+            thin * 4.0,
+            thin * 3.0
+        );
+        return;
+    }
+    let _ = write!(
+        s,
+        r#"<g transform="{transform}" stroke="{FURNITURE_STROKE}" stroke-width="{thin}"><rect x="{}" y="{}" width="{w}" height="{d}" fill="{BACKGROUND}"/>"#,
         -w / 2.0,
         -d / 2.0
     );
+    if let Some(step) = step {
+        s.push_str("</g>");
+        draw_doorstep(s, defs, home, p, step, opts, thin);
+        let _ = write!(
+            s,
+            r#"<g transform="{transform}" stroke="{FURNITURE_STROKE}" stroke-width="{thin}"><rect x="{}" y="{}" width="{w}" height="{d}" fill="none"/>"#,
+            -w / 2.0,
+            -d / 2.0
+        );
+    }
     // The frame seen from above under the sashes; it is rendered mirrored already, so the
-    // group's mirroring is undone for it
-    let top = top_view(defs, p, opts);
+    // group's mirroring is undone for it. A wall opening has none (its model is the reveal).
+    let top = if opening {
+        None
+    } else {
+        top_view(defs, p, opts)
+    };
     if let Some(href) = &top {
         let unmirror = if a.model_mirrored == Some(true) {
             r#" transform="scale(-1 1)""#
@@ -816,6 +900,7 @@ fn draw_door_or_window(s: &mut String, defs: &mut Defs, p: &Piece, opts: &PlanOp
     }
     if p.sashes.is_empty()
         && top.is_none()
+        && !opening
         && let Some(href) = a.icon.as_ref().and_then(|i| defs.image(i, images))
     {
         let _ = write!(
@@ -1223,6 +1308,18 @@ fn data_uri(bytes: &[u8]) -> Option<String> {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// Fill of the floor of a room in the plan: its texture or its color.
+fn room_fill(defs: &mut Defs, r: &msh_model::Room, opts: &PlanOptions) -> String {
+    if let Some(id) = floor_texture(r).and_then(|t| defs.texture(t, &opts.images)) {
+        format!("url(#{id})")
+    } else {
+        r.attrs
+            .floor_color
+            .map(css_color)
+            .unwrap_or_else(|| ROOM_FILL.into())
+    }
+}
 
 fn floor_texture(r: &msh_model::Room) -> Option<&msh_model::Texture> {
     r.textures

@@ -33,9 +33,11 @@ mod stair;
 mod sun;
 mod surface;
 mod text;
+mod threshold;
 mod view;
 mod visit;
 mod wall;
+mod wall_opening;
 mod wall_ops;
 
 use crate::registry::{CommandError, Registry};
@@ -57,6 +59,8 @@ pub(crate) fn register_all(r: &mut Registry) {
     roof::register(r);
     stair::register(r);
     opening::register(r);
+    wall_opening::register(r);
+    threshold::register(r);
     surface::register(r);
     furniture::register(r);
     group::register(r);

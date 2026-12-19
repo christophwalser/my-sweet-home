@@ -6,8 +6,8 @@
 //! that was focused last.
 
 use crate::resources::LibraryStore;
+use msh_core::patch::Derived;
 use msh_core::{Document, Registry};
-use msh_geometry::WallShape;
 use msh_model::Home;
 use serde::Serialize;
 use serde_json::Value;
@@ -46,7 +46,7 @@ pub struct ActiveDoc {
 struct Sent {
     id: u32,
     home: Home,
-    wall_shapes: Vec<WallShape>,
+    derived: Derived,
 }
 
 impl ActiveDoc {
@@ -66,11 +66,11 @@ impl ActiveDoc {
     /// What the windows need after a command: the changes since the state they have, or the
     /// whole home if they have none of this home yet.
     pub fn update(&mut self) -> HomeUpdate {
-        let wall_shapes = msh_geometry::wall_shapes(self.doc.home());
+        let derived = Derived::of(self.doc.home());
         let base = self.seq;
         self.seq += 1;
         let update = match &self.sent {
-            Some(sent) if sent.id == self.id => HomeUpdate::Patch(HomePatch {
+            Some(sent) if sent.id == self.id => HomeUpdate::Patch(Box::new(HomePatch {
                 id: self.id,
                 base,
                 seq: self.seq,
@@ -84,16 +84,16 @@ impl ActiveDoc {
                 changes: msh_core::patch::home_changes(
                     &sent.home,
                     self.doc.home(),
-                    &sent.wall_shapes,
-                    &wall_shapes,
+                    &sent.derived,
+                    &derived,
                 ),
-            }),
+            })),
             _ => HomeUpdate::Full(Box::new(HomeView::of(self))),
         };
         self.sent = Some(Sent {
             id: self.id,
             home: self.doc.home().clone(),
-            wall_shapes,
+            derived,
         });
         update
     }
@@ -104,7 +104,7 @@ impl ActiveDoc {
 #[serde(untagged)]
 pub enum HomeUpdate {
     Full(Box<HomeView>),
-    Patch(HomePatch),
+    Patch(Box<HomePatch>),
 }
 
 /// The changes of a home since the state `base` (see `msh_core::patch`).
@@ -183,7 +183,9 @@ pub struct HomeView {
     pub id: u32,
     pub path: Option<PathBuf>,
     pub home: Home,
-    pub wall_shapes: Vec<WallShape>,
+    /// Wall outlines, doorsteps and clipped room floors
+    #[serde(flatten)]
+    pub derived: Derived,
     pub modified: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -204,7 +206,7 @@ impl HomeView {
         Self {
             id: active.id,
             path: active.doc.path.clone(),
-            wall_shapes: msh_geometry::wall_shapes(&home),
+            derived: Derived::of(&home),
             home,
             modified: active.doc.modified,
             can_undo: active.doc.can_undo(),
