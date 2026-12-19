@@ -32,6 +32,7 @@ import { baseboardOf, baseboardPolygon } from "../view3d/wallSides";
 import { curveSegments, polylinePath } from "./curve";
 import { type DimensionStyle, dimensionStyle, formatDimension } from "./dimensionStyle";
 import { distanceToSegment, pointInPolygon } from "./interaction";
+import { openedWalls } from "./openedWalls";
 import { type RoofData, roofLines, roofOf } from "./roof";
 import type { SectionCut } from "./section";
 import {
@@ -98,6 +99,14 @@ export type PlanInput = {
 export function wallOpeningDrawing(p: Piece): "dashed" | "cleared" | null {
   if (!isWallOpening(p)) return null;
   return Math.abs(p.attrs.elevation ?? 0) > 0.01 ? "dashed" : "cleared";
+}
+
+/** Walls (by index) that the plan clears across the width of a door, window or wall opening. */
+export function clearedWalls(p: Piece, home: Home, levelId: string | null): number[] {
+  const own = openedWalls(home, p);
+  return home.walls.flatMap((wall, i) =>
+    wallAtLevel(home, wall, levelId) && (!own || own.has(wall.attrs.id)) ? [i] : [],
+  );
 }
 
 /** What covers a part of a doorstep: the floor of a room or a threshold of a color. */
@@ -847,16 +856,15 @@ function drawDoorOrWindow(
   ctx.save();
   ctx.beginPath();
   let thickest = 0;
-  home.walls.forEach((wall, i) => {
-    if (!wallAtLevel(home, wall, levelId)) return;
+  for (const i of clearedWalls(p, home, levelId)) {
     const poly = wallPolygon(wallShapes[i]);
     poly.forEach((q, k) => {
       if (k) ctx.lineTo(q[0], q[1]);
       else ctx.moveTo(q[0], q[1]);
     });
     ctx.closePath();
-    thickest = Math.max(thickest, wall.attrs.thickness);
-  });
+    thickest = Math.max(thickest, home.walls[i].attrs.thickness);
+  }
   if (thickest > 0) {
     ctx.clip("nonzero");
     pieceTransform(ctx, p);

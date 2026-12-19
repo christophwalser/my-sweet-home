@@ -6,6 +6,7 @@
 
 import * as THREE from "three";
 import { forEachPiece, type Home, type Pt, type WallShape } from "../model";
+import { openedWalls } from "../plan2d/openedWalls";
 import { usePreferences } from "../preferences";
 import { applyPose, type CameraPose } from "./camera";
 import { cutOutOutlines } from "./staircase";
@@ -30,7 +31,7 @@ const STEP = 30;
 const FOOT = 8;
 
 /** An obstacle in the plan: a wall polygon with its vertical extent. */
-type Obstacle = { poly: Pt[]; bottom: number; top: number };
+type Obstacle = { wall: string; poly: Pt[]; bottom: number; top: number };
 /** A passage through walls: a door or window reaching the floor. */
 type Passage = {
   center: Pt;
@@ -40,6 +41,8 @@ type Passage = {
   halfD: number;
   bottom: number;
   top: number;
+  /** Walls it leads through; null: all walls */
+  walls: Set<string> | null;
 };
 
 /**
@@ -177,6 +180,7 @@ export function buildColliders(
       w.attrs.height_at_end ?? 0,
     );
     obstacles.push({
+      wall: w.attrs.id,
       poly: [...shape.left, ...[...shape.right].reverse()],
       bottom,
       top: bottom + height,
@@ -199,6 +203,7 @@ export function buildColliders(
       halfD: a.depth / 2 + VISITOR_RADIUS * 2 + 20,
       bottom,
       top: bottom + a.height,
+      walls: openedWalls(home, p),
     });
   });
   const floors = [...new Set([0, ...home.levels.map((l) => levelElevation(l.attrs.id))])].sort(
@@ -256,6 +261,7 @@ export function clearance(c: Colliders, p: Pt, eye: number, ground?: number): nu
   // The feet are on the floor of the level the visitor is on (the eye height of points
   // of view differs from home to home), or on the steps; lower than a step does not stop it
   const feet = (ground ?? floorUnder(c, eye)) + STEP;
+  const open = new Set<string>();
   for (const pa of c.passages) {
     if (pa.bottom > feet || pa.top < Math.min(eye, feet + 150)) continue;
     const dx = p[0] - pa.center[0];
@@ -263,13 +269,14 @@ export function clearance(c: Colliders, p: Pt, eye: number, ground?: number): nu
     const along = dx * pa.cos + dy * pa.sin;
     const across = -dx * pa.sin + dy * pa.cos;
     if (Math.abs(along) <= pa.halfW && Math.abs(across) <= pa.halfD) {
-      return Number.POSITIVE_INFINITY;
+      if (!pa.walls) return Number.POSITIVE_INFINITY;
+      for (const id of pa.walls) open.add(id);
     }
   }
   let nearest = Number.POSITIVE_INFINITY;
   for (const o of c.obstacles) {
     // Walls below the knees or above the head do not stop the visitor
-    if (o.top <= feet || o.bottom >= eye) continue;
+    if (o.top <= feet || o.bottom >= eye || open.has(o.wall)) continue;
     let d = Number.POSITIVE_INFINITY;
     for (let i = 0; i < o.poly.length; i++) {
       d = Math.min(d, distanceToSegment(p, o.poly[i], o.poly[(i + 1) % o.poly.length]));

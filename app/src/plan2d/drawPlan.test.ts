@@ -13,6 +13,7 @@ import {
 import {
   backgroundImageOf,
   boundsCenter,
+  clearedWalls,
   doorstepLook,
   labelCenter,
   levelAbove,
@@ -25,6 +26,28 @@ import {
 } from "./drawPlan";
 import { pointInPolygon } from "./interaction";
 import { THRESHOLD_PROPERTY, WALL_OPENING_PROPERTY } from "./stair";
+
+describe("clearedWalls", () => {
+  const home = makeHome({
+    walls: [
+      makeWall("back", [0, 10], [400, 10], { thickness: 10 }),
+      makeWall("front", [0, 0], [400, 0], { thickness: 10 }),
+    ],
+  });
+  const attrs = { id: "o", x: 200, y: 0, width: 90, depth: 10 };
+
+  it("clears only the own wall of a wall opening", () => {
+    const opening = makePiece(attrs, {
+      kind: "DoorOrWindow",
+      properties: [{ name: WALL_OPENING_PROPERTY, value: "{}" }],
+    });
+    expect(clearedWalls(opening, home, null)).toEqual([1]);
+  });
+
+  it("clears all walls under a door", () => {
+    expect(clearedWalls(makePiece(attrs, { kind: "DoorOrWindow" }), home, null)).toEqual([0, 1]);
+  });
+});
 
 describe("wallOpeningDrawing", () => {
   const opening = (elevation: number) =>

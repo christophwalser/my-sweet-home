@@ -15,6 +15,7 @@ import {
   type Room,
   type Texture,
 } from "../model";
+import { openedWalls } from "../plan2d/openedWalls";
 import { holesAt, parseSvgPath, staircases } from "./staircase";
 import { cachedTexture } from "./textures";
 import { baseboardOf, baseboardPolygon } from "./wallSides";
@@ -333,9 +334,10 @@ export function buildWalls(
   const wallsAlpha = home.environment?.attrs.walls_alpha ?? 0;
   const textures = new TextureCache(opened.id, requestRender);
 
-  const openings: Piece[] = [];
+  /** Doors, windows and wall openings with the walls they cut (null: all they touch) */
+  const openings: { p: Piece; walls: Set<string> | null }[] = [];
   forEachPiece(home.furniture, (p) => {
-    if (p.kind === "DoorOrWindow") openings.push(p);
+    if (p.kind === "DoorOrWindow") openings.push({ p, walls: openedWalls(home, p) });
   });
   const maxThickness = Math.max(1, ...home.walls.map((w) => w.attrs.thickness));
 
@@ -353,13 +355,14 @@ export function buildWalls(
   };
 
   /**
-   * Subtracts the door and window openings of `level` from a wall or baseboard. `key`
+   * Subtracts the door and window openings of `level` from the wall `id` or its baseboard. `key`
    * describes `geom` completely; with the openings that touch it, it finds the cut
    * geometry of an earlier build.
    */
   const cutOpenings = (
     geom: THREE.BufferGeometry,
     materials: THREE.Material[],
+    id: string,
     level: string | null,
     baseY: number,
     key: string,
@@ -368,7 +371,8 @@ export function buildWalls(
       geom.getAttribute("position") as THREE.BufferAttribute,
     );
     const cuts: Piece[] = [];
-    openings.forEach((p, index) => {
+    openings.forEach(({ p, walls }, index) => {
+      if (walls && !walls.has(id)) return;
       if (p.attrs.level === level && cutBox(p, index, baseY).intersectsBox(box)) cuts.push(p);
     });
     const cut = (): THREE.BufferGeometry => {
@@ -451,7 +455,7 @@ export function buildWalls(
     const geom = prismGeometry(poly, kinds, baseY - drop, wallHeightAt, axis);
     // The prism only evaluates the heights at the polygon's points; three distinct materials
     const key = JSON.stringify(["wall", poly, kinds, baseY - drop, poly.map(wallHeightAt), axis]);
-    const mesh = new THREE.Mesh(cutOpenings(geom, materials, a.level, baseY, key), materials);
+    const mesh = new THREE.Mesh(cutOpenings(geom, materials, a.id, a.level, baseY, key), materials);
     mesh.name = `wall:${a.id}`;
     group.add(mesh);
 
@@ -476,7 +480,7 @@ export function buildWalls(
       // One material in all three slots
       const bbKey = JSON.stringify(["baseboard", outline.poly, bbKinds, baseY, height, axis]);
       const bbMesh = new THREE.Mesh(
-        cutOpenings(bbGeom, bbMaterials, a.level, baseY, bbKey),
+        cutOpenings(bbGeom, bbMaterials, a.id, a.level, baseY, bbKey),
         bbMaterials,
       );
       bbMesh.name = `baseboard:${a.id}:${side}`;

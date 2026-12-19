@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { Home, OpenedHome } from "../model";
+import type { Home, OpenedHome, Wall } from "../model";
+import { WALL_OPENING_PROPERTY } from "../plan2d/stair";
 import { makeHome, makePiece, makeRoom, makeWall, straightShape } from "../testFixtures";
 import {
   buildRooms,
@@ -96,6 +97,56 @@ describe("WallGeometryCache", () => {
     expect(freed).toBe(false);
     cache.clear();
     expect(freed).toBe(true);
+  });
+});
+
+describe("wall openings", () => {
+  const opening = (attrs = {}) =>
+    makePiece(
+      { id: "o", x: 200, y: 0, width: 90, depth: 20, height: 60, elevation: 120, ...attrs },
+      {
+        kind: "DoorOrWindow",
+        properties: [{ name: WALL_OPENING_PROPERTY, value: '{"version":1}' }],
+      },
+    );
+  const front = makeWall("front", [0, 0], [400, 0], { thickness: 20 });
+  const isCut = (walls: Wall[], id: string, piece = opening()) => {
+    const count = (furniture: Home["furniture"]) => {
+      const h = makeHome({ walls, furniture });
+      const group = buildWalls(opened(h), levelInfos(h), visibleLevels(h, null), () => {});
+      const mesh = group.getObjectByName(`wall:${id}`) as THREE.Mesh;
+      return mesh.geometry.getAttribute("position").count;
+    };
+    return count([piece]) !== count([]);
+  };
+
+  it("cuts its own wall but not the wall right behind it", () => {
+    for (const y of [20, -20]) {
+      const back = makeWall("back", [400, y], [0, y], { thickness: 20 });
+      expect(isCut([back, front], "front")).toBe(true);
+      expect(isCut([back, front], "back")).toBe(false);
+    }
+  });
+
+  it("takes the nearest wall when two walls overlap", () => {
+    const back = makeWall("back", [0, 8], [400, 8], { thickness: 20 });
+    expect(isCut([back, front], "front")).toBe(true);
+    expect(isCut([back, front], "back")).toBe(false);
+  });
+
+  it("goes through both walls at the joint of two walls in line", () => {
+    const walls = [
+      makeWall("a", [0, 0], [200, 0], { thickness: 20 }),
+      makeWall("b", [200, 0], [400, 0], { thickness: 20 }),
+    ];
+    expect(isCut(walls, "a")).toBe(true);
+    expect(isCut(walls, "b")).toBe(true);
+  });
+
+  it("leaves doors cutting through all walls they touch", () => {
+    const back = makeWall("back", [0, 20], [400, 20], { thickness: 20 });
+    expect(isCut([front, back], "front", door(200))).toBe(true);
+    expect(isCut([front, back], "back", door(200))).toBe(true);
   });
 });
 

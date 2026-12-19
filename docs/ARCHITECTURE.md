@@ -1788,7 +1788,9 @@ again from 180 cm up), and exact floors under doors. Design:
   changes. Sweet Home 3D has no bottom height for walls, so this is the only form it shows as
   well: there it is a window without a frame. In the plan an opening above the floor keeps the
   wall and is dashed over it; one from the floor up clears the wall like a door. In 3D it is
-  only its cut-out. Tool "Wall opening…" in the stairs group: one click on a wall, size of the
+  only its cut-out, and only in its own wall (`plan2d/openedWalls.ts`: the parallel wall whose
+  axis is nearest, with walls in line with it); a wall right behind it stays closed, also for the
+  visitor. Doors and windows still cut every wall they touch. Tool "Wall opening…" in the stairs group: one click on a wall, size of the
   wall opening selected at the start or of the last one (preference `wallOpeningSize`).
 - **Doorsteps** (`msh_geometry::doorstep`). Under a door, window or wall opening at 0 cm
   (within 0.01 cm) whose wall part has its middle in a parallel straight wall (a door whose depth

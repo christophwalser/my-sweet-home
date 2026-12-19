@@ -9,7 +9,8 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - Wall openings: a rectangular hole in a wall at any height, e.g. the gap of a shower wall from
-  120 to 180 cm or a niche (`wall_opening_add`, tool "Wall opening…"). Sweet Home 3D shows it as a
+  120 to 180 cm or a niche (`wall_opening_add`, tool "Wall opening…"). It goes through its own wall
+  only, a wall right behind it stays closed. Sweet Home 3D shows it as a
   window without a frame.
 - Thresholds: the floor under a door at floor level is drawn exactly. Doors to the outside get a
   stone threshold, between rooms the floors meet under the door leaf; mode, height, color and

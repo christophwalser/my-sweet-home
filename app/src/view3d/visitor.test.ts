@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Pt } from "../model";
+import { WALL_OPENING_PROPERTY } from "../plan2d/stair";
 import { makeHome, makeLevel, makePiece, makeWall, roundPt, straightShape } from "../testFixtures";
 import {
   blocked,
@@ -75,6 +76,22 @@ describe("clearance and collisions", () => {
     expect(clearance(c, [100, 0], 170)).toBe(Number.POSITIVE_INFINITY);
     const end = collide(c, [0, 0], [200, 0], 170);
     expect(roundPt(end)).toEqual([200, 0]);
+  });
+
+  it("lets the visitor through a wall opening but not through the wall behind it", () => {
+    const front = makeWall("front", [100, -500], [100, 500]);
+    const back = makeWall("back", [110, -500], [110, 500]);
+    const opening = makePiece(
+      { x: 100, y: 0, angle: Math.PI / 2, width: 100, depth: 10, height: 200 },
+      {
+        kind: "DoorOrWindow",
+        properties: [{ name: WALL_OPENING_PROPERTY, value: '{"version":1}' }],
+      },
+    );
+    const colliders = (walls: (typeof front)[]) =>
+      buildColliders(makeHome({ walls, furniture: [opening] }), walls.map(straightShape), flat);
+    expect(blocked(colliders([front]), [100, 0], 170)).toBe(false);
+    expect(blocked(colliders([front, back]), [100, 0], 170)).toBe(true);
   });
 
   it("does not make passages of windows or low openings", () => {
