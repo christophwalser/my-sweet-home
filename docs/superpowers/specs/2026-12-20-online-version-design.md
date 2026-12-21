@@ -130,9 +130,14 @@ The editor as it is today, with these differences:
  +---------------------------+
 ```
 
-- **2D:** one finger moves, two fingers zoom, double tap fits the home.
+- **2D:** one finger moves, two fingers zoom, double tap fits the home. A tap puts the person of
+  the virtual visit there, on the shown level, and a handle turns it **[user]**.
 - **3D:** one finger turns around the home, two fingers zoom and move.
-- **Walk:** the view of a visitor; dragging looks around, an on-screen stick moves.
+  Nothing can be selected **[user]**.
+- **Walk:** the view of a visitor; dragging looks around, an on-screen stick moves. It starts
+  where the person stands on the plan, so nobody has to walk through the whole home
+  **[user]**. Things look equally large with the phone held upright and across: the field of
+  view counts along the longer side **[user]**.
 - Levels are chosen at the bottom. Level, view and position belong to this phone only.
 - If the home is being edited in another browser at the same time, the phone shows the
   changes as they happen. So the laptop can be used to edit while somebody follows on the
@@ -350,3 +355,32 @@ Web framework and message format, the layout of the modules, the replacement key
 or a container on the PC), the look of the start page and the viewer within the existing
 design. `docs/ARCHITECTURE.md` gets the changed decision D4: the desktop app stays Windows
 only, the server runs on Linux (x86-64).
+
+## 13. Results of stage 0
+
+Measured on 2026-12-20 with the reference home (121 walls, 40 rooms, 291 pieces, 53 MB) on the
+home server behind the reverse proxy.
+
+| Measured | Target | Value | Verdict |
+|---|---|---|---|
+| Edit until the plan shows it, PC in the home network | 50 ms | 13 to 21 ms, with the next frame at most about 37 ms | Reached |
+| The same on a laptop in the home Wi-Fi | 50 ms | about 44 ms, **computed** (PC, plus the slower round trip of the phone in the Wi-Fi, 10 instead of 4 ms) | Reached, by a small margin |
+| The same through the VPN | 150 ms | 43 to about 150 ms, **computed** from round trips of 9 to 118 ms | Reached, at the limit on a slow connection |
+| Phone: 3D view | 30 images per second | 97 to 118 (low quality), 72 (high); 20 in one run through the VPN | Reached; the slow run is not explained |
+| Phone: home shown again | 5 s through the VPN | 3.9 s Wi-Fi; 4.6, 5.0 and 12.6 s VPN | Reached except in the same slow run |
+| Phone: home shown the first time through the VPN | 20 s | **Not measured**: the browser still had the files. 59.5 MB in 546 requests, so 20 s need at least 25 Mbit/s | Open |
+| Phone: installing as a web app | Without address bar | Not tried yet | Open |
+
+- **Compared with the Windows app** (debug core, same home and PC): the 3D view is complete
+  343 ms after moving a wall in the browser and 409 ms in the Windows app, 68 and 86 ms after
+  moving a piece. The windows had different sizes, so this only says that the browser is not
+  slower. Nearly all of this time is drawing the 3D view, not the network.
+- **By hand** the user finds moving walls and furniture on the PC smooth.
+- The phone never lost the 3D view for lack of memory.
+- The core and its tests run on Linux without changes.
+- Without Wi-Fi and VPN the phone does not reach the page (checked by the user).
+- The phone viewer of section 6.3 was tried in the prototype; the wishes of the user from that
+  are part of the section now.
+
+**Recommendation: go on with stage 1.** For stage 3, the first load through the VPN is the one
+risk left: smaller textures and models for the viewer, or loading the visible level first.
