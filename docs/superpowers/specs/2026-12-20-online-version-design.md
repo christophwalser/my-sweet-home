@@ -390,3 +390,28 @@ home server behind the reverse proxy.
 
 **Recommendation: go on with stage 1.** For stage 3, the first load through the VPN is the one
 risk left: smaller textures and models for the viewer, or loading the visible level first.
+
+## 14. Results of stage 1
+
+Done on 2026-12-21. Everything except the desktop app builds and passes its tests on Linux; the
+open homes and all that goes with them are in `msh-host`, which does not know Tauri. The Windows
+app is a shell around it and looks and works as before: it finds the same libraries, categories
+and recovery copies as the version before.
+
+Speed of the Windows app before > after, release builds, in ms from the start of an edit
+(medians; reference home 3 runs each, example home 15 runs each, alternating):
+
+| Edit | Reference home: shown | 3D view drawn | Example home: shown | 3D view drawn |
+|---|---|---|---|---|
+| Move a wall | 402 > 404 | 376 > 373 | 74 > 73 | 48 > 47 |
+| Color a wall side | 400 > 394 | 368 > 366 | 56 > 56 | 34 > 35 |
+| Move a piece of furniture | 88 > 82 | 75 > 69 | 44 > 46 | 27 > 30 |
+| Resize a piece of furniture | 101 > 89 | 70 > 70 | 44 > 45 | 29 > 30 |
+| Color a floor | 236 > 243 | 211 > 214 | 45 > 47 | 29 > 29 |
+| Undo | 234 > 230 | 206 > 205 | 42 > 41 | 27 > 28 |
+| Redo | 230 > 230 | 204 > 201 | 42 > 41 | 27 > 28 |
+
+The core itself needs 2 to 7 ms as before. Only moving a piece in the small example home was
+slower in all three series (about 3 ms until the 3D view is drawn). The time is lost in the
+window while drawing, with the same frontend and the same data; the cause was not found, and
+the larger reference home does not show it.

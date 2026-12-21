@@ -15,6 +15,7 @@ All notable changes to this project are documented in this file. The format foll
 - Thresholds: the floor under a door at floor level is drawn exactly. Doors to the outside get a
   stone threshold, between rooms the floors meet under the door leaf; mode, height, color and
   texture can be set (`door_threshold_update`, section "Threshold" in the properties).
+- The command line tool can be built for Linux.
 
 ### Fixed
 
@@ -22,6 +23,8 @@ All notable changes to this project are documented in this file. The format foll
   its threshold covers the wall under it.
 - `SHA256SUMS.txt` of a release names the installer as it is downloaded, so `sha256sum --check`
   finds it.
+- Exports to PNG and PDF use another font when neither Segoe UI nor Arial is installed, instead of
+  leaving out all texts.
 
 ## [0.2.0] - 2026-11-25
 

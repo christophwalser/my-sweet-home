@@ -272,6 +272,7 @@ claude mcp add my-sweet-home-live -- msh mcp --live
 | `tests/corpus` | Test files (example projects; personal files in `private/`) |
 | `docs/` | Architecture and decisions |
 | `crates/msh-ipc` | Live connection protocol and named pipe client |
+| `crates/msh-host` | Open homes and their windows, recovery, resources (without Tauri) |
 
 ## Contributing
 
