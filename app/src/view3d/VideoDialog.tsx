@@ -3,10 +3,10 @@
 // be moved to the next key point while it is open. Each key point shows what the camera
 // sees there, a click goes to it, and the path is drawn in the plan while the panel is open.
 
-import { save } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { t } from "../i18n";
+import { platform } from "../platform";
 import { useStore } from "../store";
 import type { CameraPose } from "./camera";
 import {
@@ -166,7 +166,7 @@ export default function VideoDialog({
 
   const saveVideo = async () => {
     if (!video) return;
-    const path = await save({
+    const path = await platform.saveFile({
       defaultPath: `${baseName}.mp4`,
       filters: [{ name: "MP4 video", extensions: ["mp4"] }],
     });

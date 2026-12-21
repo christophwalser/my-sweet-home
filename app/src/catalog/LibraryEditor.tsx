@@ -3,7 +3,6 @@
 // (the search covers all libraries), in the middle a preview fitting the kind of the item, on
 // the right its properties. Every change is a library_* command (undo with Ctrl+Z).
 
-import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { api, type CatalogItem, type CatalogKind, type LibraryInfo, libResourceUrl } from "../api";
@@ -11,6 +10,7 @@ import { errorText } from "../errorText";
 import { language, t } from "../i18n";
 import Splitter from "../layout/Splitter";
 import ContextMenu, { type MenuItem } from "../plan2d/ContextMenu";
+import { platform } from "../platform";
 import { useStore } from "../store";
 import { askConfirm, askText } from "../ui/ask";
 import { useDialogEscape } from "../ui/dialogEscape";
@@ -1039,8 +1039,7 @@ export default function LibraryEditor({
 
   /** Asks for model or image files and libraries of the shown kind and imports them */
   const importFromFiles = async () => {
-    const chosen = await open({
-      multiple: true,
+    const paths = await platform.openFiles({
       filters: [
         {
           name: t("Supported files"),
@@ -1052,7 +1051,6 @@ export default function LibraryEditor({
         },
       ],
     });
-    const paths = Array.isArray(chosen) ? chosen : chosen ? [chosen] : [];
     if (paths.length === 0) return;
     try {
       const { message, steps } = await importFiles(paths, "libraries");

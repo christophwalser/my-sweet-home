@@ -2,8 +2,6 @@
 // keyboard shortcuts and the command search (Ctrl+K). The actions themselves run commands
 // of the msh-core registry, so UI, CLI and MCP stay equivalent.
 
-import { getAllWebviewWindows, getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { errorText } from "../errorText";
 import { t } from "../i18n";
@@ -20,6 +18,7 @@ import { isRoof } from "../plan2d/roof";
 import { addRoof, startRoofRectangle } from "../plan2d/roofTool";
 import { startOpening, startStair } from "../plan2d/stairTool";
 import { startWallOpening } from "../plan2d/wallOpeningTool";
+import { platform } from "../platform";
 import { newHomeParams, prefs, usePreferences } from "../preferences";
 import { clearRecentHomes, recentHomes, recentLabel, removeRecentHome } from "../recentHomes";
 import { type Tool, useStore, VISITOR_ID } from "../store";
@@ -122,14 +121,13 @@ export function isUntouched(): boolean {
 // ---------------------------------------------------------------- actions
 
 export async function chooseFile(): Promise<void> {
-  const path = await open({
-    multiple: false,
+  const path = await platform.openFile({
     filters: [
       { name: "Sweet Home 3D", extensions: ["sh3d"] },
       { name: "Home.xml", extensions: ["xml"] },
     ],
   });
-  if (typeof path !== "string") return;
+  if (!path) return;
   await openFile(path);
 }
 
@@ -308,7 +306,7 @@ async function about(): Promise<void> {
 
 async function exitApp(): Promise<void> {
   // Each window asks to save its changes before it closes
-  for (const w of await getAllWebviewWindows()) await w.close();
+  await platform.closeAllWindows();
 }
 
 // ---------------------------------------------------------------- definitions
@@ -390,7 +388,7 @@ const LIST: Command[] = [
     label: t("Close window"),
     icon: "close",
     shortcut: "Ctrl+W",
-    run: () => getCurrentWebviewWindow().close(),
+    run: () => platform.closeWindow(),
   },
   { id: "file.exit", label: t("Exit"), icon: "exit", keywords: "quit", run: exitApp },
   // Edit

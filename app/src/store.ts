@@ -1,8 +1,5 @@
 // Global UI state (zustand).
 
-import { listen } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { api, type CatalogData, HOME_CHANGED_EVENT } from "./api";
 import { errorText } from "./errorText";
@@ -11,6 +8,7 @@ import { language, t } from "./i18n";
 import { forEachGroup, forEveryPiece, type OpenedHome } from "./model";
 import { perfMark } from "./perfMarks";
 import { homeGuides } from "./plan2d/guides";
+import { platform } from "./platform";
 import { usePreferences } from "./preferences";
 import { shareStructure } from "./structure";
 import type { CameraPose } from "./view3d/camera";
@@ -183,7 +181,7 @@ export const useStore = create<State>((set, get) => ({
     if (!opened) return;
     let path = opened.path?.toLowerCase().endsWith(".sh3d") ? opened.path : null;
     if (saveAs || !path) {
-      const chosen = await saveDialog({
+      const chosen = await platform.saveFile({
         defaultPath: path ?? `${opened.home.attrs.name ?? "Home"}.sh3d`,
         filters: [{ name: "Sweet Home 3D", extensions: ["sh3d"] }],
       });
@@ -382,12 +380,12 @@ const CATALOG_CHANGED_EVENT = "catalog-changed";
  */
 export async function subscribeToHomeChanges(): Promise<() => void> {
   // Each window shows its own home: only its own changes count
-  const offHome = await getCurrentWebviewWindow().listen<HomeUpdate>(HOME_CHANGED_EVENT, (e) => {
+  const offHome = await platform.listen<HomeUpdate>(HOME_CHANGED_EVENT, (update) => {
     perfMark("event");
-    applyUpdate(e.payload);
+    applyUpdate(update);
     perfMark("applied");
   });
-  const offCatalog = await listen(CATALOG_CHANGED_EVENT, () => {
+  const offCatalog = await platform.listenAll(CATALOG_CHANGED_EVENT, () => {
     void useStore.getState().loadCatalog(language());
   });
   return () => {

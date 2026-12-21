@@ -4,11 +4,11 @@
 // export_plan and export_furniture_csv; the 3D image and the 3D files come from the 3D view.
 // The page setup (paper up to A0, any scale, title block) shows a preview of the plan pages.
 
-import { save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useState } from "react";
 import { api, type ObjUnit } from "../api";
 import { t } from "../i18n";
 import { collectTopViews } from "../plan2d/topView";
+import { platform } from "../platform";
 import { useStore } from "../store";
 import {
   loadTitleBlock,
@@ -139,7 +139,7 @@ export default function ExportDialog({
     filter: { name: string; extensions: string[] },
     action: (path: string) => Promise<string>,
   ) => {
-    const path = await save({
+    const path = await platform.saveFile({
       defaultPath: `${baseName}.${filter.extensions[0]}`,
       filters: [filter],
     });

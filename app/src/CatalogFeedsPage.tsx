@@ -2,10 +2,10 @@
 // see docs/CATALOG_FEED.md) with name, address (web, file or file share) and an optional
 // access token. They appear as sources in the online catalogs.
 
-import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import { api } from "./api";
 import { t } from "./i18n";
+import { platform } from "./platform";
 import { type CatalogFeed, usePreferences } from "./preferences";
 
 export default function CatalogFeedsPage() {
@@ -25,11 +25,10 @@ export default function CatalogFeedsPage() {
   const remove = (id: string) => update({ catalogs: feeds.filter((f) => f.id !== id) });
 
   const browse = async (f: CatalogFeed) => {
-    const chosen = await open({
-      multiple: false,
+    const chosen = await platform.openFile({
       filters: [{ name: t("Catalog feed"), extensions: ["json"] }],
     });
-    if (typeof chosen === "string") change(f.id, { url: chosen });
+    if (chosen) change(f.id, { url: chosen });
   };
 
   const test = async (f: CatalogFeed) => {

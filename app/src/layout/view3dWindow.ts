@@ -1,8 +1,7 @@
 // 3D view in its own window, and the UI state shared between the windows.
 
-import { emitTo } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { t } from "../i18n";
+import { type OtherWindow, platform } from "../platform";
 import { useStore, type ViewMode } from "../store";
 import type { CameraPose } from "../view3d/camera";
 
@@ -11,13 +10,13 @@ export const VIEW3D_PREFIX = "view3d-";
 
 /** Label of the 3D window of this home window (or of this 3D window itself). */
 function view3dLabel(): string {
-  const self = getCurrentWebviewWindow().label;
+  const self = platform.windowLabel;
   return self.startsWith(VIEW3D_PREFIX) ? self : `${VIEW3D_PREFIX}${self}`;
 }
 
 /** The other window of the pair: the 3D window of a home window, or its home window. */
 function partnerLabel(): string {
-  const self = getCurrentWebviewWindow().label;
+  const self = platform.windowLabel;
   return self.startsWith(VIEW3D_PREFIX) ? self.slice(VIEW3D_PREFIX.length) : view3dLabel();
 }
 /** Hash of the page URL that shows only the 3D view */
@@ -37,29 +36,27 @@ interface UiState {
 }
 
 /** The 3D window if it is open. */
-export function findView3DWindow(): Promise<WebviewWindow | null> {
-  return WebviewWindow.getByLabel(view3dLabel());
+export function findView3DWindow(): Promise<OtherWindow | null> {
+  return platform.findWindow(view3dLabel());
 }
 
 /** Opens (or focuses) the 3D window; `onClosed` runs when it is closed. */
 export async function openView3DWindow(onClosed: () => void): Promise<void> {
   const existing = await findView3DWindow();
   if (existing) {
-    await existing.setFocus();
-    void existing.once("tauri://destroyed", onClosed);
+    await existing.focus();
+    existing.onClosed(onClosed);
     return;
   }
-  const win = new WebviewWindow(view3dLabel(), {
+  const opened = platform.openWindow(view3dLabel(), {
     url: `index.html${VIEW3D_HASH}`,
     title: t("3D view - My Sweet Home"),
     width: 960,
     height: 680,
     minWidth: 320,
     minHeight: 240,
-    dragDropEnabled: false,
   });
-  void win.once("tauri://destroyed", onClosed);
-  void win.once("tauri://error", onClosed);
+  opened.onClosed(onClosed);
 }
 
 export async function closeView3DWindow(): Promise<void> {
@@ -71,11 +68,11 @@ export async function closeView3DWindow(): Promise<void> {
  * function that stops the synchronization.
  */
 export function syncUiState(requestInitial: boolean): () => void {
-  const self = getCurrentWebviewWindow().label;
+  const self = platform.windowLabel;
   let applying = false;
   const send = () => {
     const s = useStore.getState();
-    void emitTo(partnerLabel(), UI_STATE_EVENT, {
+    void platform.emitTo(partnerLabel(), UI_STATE_EVENT, {
       from: self,
       selectedLevel: s.selectedLevel,
       viewMode: s.viewMode,
@@ -96,8 +93,7 @@ export function syncUiState(requestInitial: boolean): () => void {
       send();
     }
   });
-  const unlisten = getCurrentWebviewWindow().listen<UiState>(UI_STATE_EVENT, (e) => {
-    const p = e.payload;
+  const unlisten = platform.listen<UiState>(UI_STATE_EVENT, (p) => {
     if (p.from === self) return;
     if (p.request) {
       send();
@@ -115,7 +111,10 @@ export function syncUiState(requestInitial: boolean): () => void {
   });
   if (requestInitial) {
     void unlisten.then(() =>
-      emitTo(partnerLabel(), UI_STATE_EVENT, { from: self, request: true } satisfies UiState),
+      platform.emitTo(partnerLabel(), UI_STATE_EVENT, {
+        from: self,
+        request: true,
+      } satisfies UiState),
     );
   }
   return () => {
@@ -134,15 +133,13 @@ export type View3DAction = "photo" | "video" | "settings3d" | "shadows" | "roofs
  * view itself (`ViewAction` of view3dBridge), and focuses it.
  */
 export async function sendView3DAction(action: string): Promise<void> {
-  await emitTo(view3dLabel(), VIEW3D_ACTION_EVENT, action);
-  await (await findView3DWindow())?.setFocus();
+  await platform.emitTo(view3dLabel(), VIEW3D_ACTION_EVENT, action);
+  await (await findView3DWindow())?.focus();
 }
 
 /** Runs the handler for the actions sent to this 3D window; returns a function that stops. */
 export function listenView3DActions(handler: (action: string) => void): () => void {
-  const unlisten = getCurrentWebviewWindow().listen<string>(VIEW3D_ACTION_EVENT, (e) =>
-    handler(e.payload),
-  );
+  const unlisten = platform.listen<string>(VIEW3D_ACTION_EVENT, handler);
   return () => {
     void unlisten.then((off) => off());
   };

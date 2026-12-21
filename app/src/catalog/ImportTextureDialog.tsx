@@ -2,11 +2,11 @@
 // package (ZIP), set name, category and the real size of one tile, and add it to the user's
 // texture library "My textures" (shared with Sweet Home 3D).
 
-import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { errorText } from "../errorText";
 import { t } from "../i18n";
+import { platform } from "../platform";
 import { useDialogEscape } from "../ui/dialogEscape";
 import { useUi } from "../ui/uiStore";
 import { formatFieldValue, parseLength, toUnit, unitSymbol, useUnit } from "../units";
@@ -67,11 +67,10 @@ export default function ImportTextureDialog({
   useDialogEscape(dialog, onClose, { guard: true, busy });
 
   const choose = async () => {
-    const chosen = await open({
-      multiple: false,
+    const chosen = await platform.openFile({
       filters: [{ name: t("Images and material packages"), extensions: TEXTURE_EXTENSIONS }],
     });
-    if (typeof chosen === "string") await load(chosen);
+    if (chosen) await load(chosen);
   };
 
   const doImport = async () => {

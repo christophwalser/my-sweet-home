@@ -3,11 +3,11 @@
 // the plan origin. The image is zoomed with the mouse wheel and moved by dragging; a
 // magnifier helps to place the marker ends precisely.
 
-import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { t } from "../i18n";
 import { type BackgroundImage, backgroundScale, type Pt } from "../model";
+import { platform } from "../platform";
 import { usePreferences } from "../preferences";
 import { useStore } from "../store";
 import {
@@ -496,13 +496,12 @@ export default function BackgroundImageWizard({
   };
 
   const chooseFile = async () => {
-    const path = await open({
-      multiple: false,
+    const path = await platform.openFile({
       filters: [
         { name: t("Images and PDF"), extensions: ["png", "jpg", "jpeg", "bmp", "gif", "pdf"] },
       ],
     });
-    if (typeof path !== "string") return;
+    if (!path) return;
     setError(null);
     const name = path.split(/[\\/]/).pop() ?? path;
     try {

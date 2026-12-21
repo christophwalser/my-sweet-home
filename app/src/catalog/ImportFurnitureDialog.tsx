@@ -6,12 +6,12 @@
 // the middle of the home, or as reference object (scan, terrain, neighbor house) that may
 // keep the zero point of its file.
 
-import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { api, stageResourceUrl } from "../api";
 import { errorText } from "../errorText";
 import { t } from "../i18n";
+import { platform } from "../platform";
 import { useStore } from "../store";
 import { useDialogEscape } from "../ui/dialogEscape";
 import { useUi } from "../ui/uiStore";
@@ -243,11 +243,10 @@ export default function ImportFurnitureDialog({
   };
 
   const chooseModel = async () => {
-    const chosen = await open({
-      multiple: false,
+    const chosen = await platform.openFile({
       filters: [{ name: t("3D models"), extensions: MODEL_EXTENSIONS }],
     });
-    if (typeof chosen === "string") await loadModel(chosen);
+    if (chosen) await loadModel(chosen);
   };
 
   const loadModel = async (chosen: string): Promise<Loaded | null> => {

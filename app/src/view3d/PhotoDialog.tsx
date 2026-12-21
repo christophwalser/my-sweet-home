@@ -2,10 +2,10 @@
 // and remaining time, save as PNG or JPEG. The panel is not modal, so the 3D view can be
 // moved while it is open; size and quality are remembered.
 
-import { open, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { t } from "../i18n";
+import { platform } from "../platform";
 import { syncCameras, useStore } from "../store";
 import type { Lens } from "./lens";
 import { PHOTO_SAMPLES, type PhotoJob, type PhotoQuality } from "./photo";
@@ -258,8 +258,8 @@ export default function PhotoDialog({
    * of view in turn and back to where it was.
    */
   const renderSeries = async () => {
-    const dir = await open({ directory: true, title: t("Folder for the photos") });
-    if (typeof dir !== "string") return;
+    const dir = await platform.openFile({ directory: true, title: t("Folder for the photos") });
+    if (!dir) return;
     setSeries(true);
     setPhoto(null);
     cancelSeries.current = false;
@@ -308,7 +308,7 @@ export default function PhotoDialog({
   const savePhoto = async () => {
     if (!photo) return;
     // The format is chosen in the panel: the dialog of Windows offers this one only
-    const chosen = await save({
+    const chosen = await platform.saveFile({
       defaultPath: `${baseName}.${formatExtension(format)}`,
       filters:
         format === "jpeg"
