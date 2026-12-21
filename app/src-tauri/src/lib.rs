@@ -10,7 +10,7 @@ use std::sync::Arc;
 pub fn run() {
     let windows = windows::TauriWindows::default();
     let host = Host::new(windows.clone());
-    let autosave = host.clone();
+    let setup_host = host.clone();
     tauri::Builder::default()
         // A second start (e.g. a double click on a .sh3d file) opens its file in a new
         // window of the running app, which owns the pipe for the CLI and the MCP server
@@ -77,8 +77,8 @@ pub fn run() {
         })
         .setup(move |app| {
             windows.set_app(app.handle().clone());
-            pipe::start(app.handle().clone());
-            autosave.start_autosave();
+            pipe::start(setup_host.clone());
+            setup_host.start_autosave();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

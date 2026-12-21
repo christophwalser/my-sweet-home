@@ -62,7 +62,7 @@ impl Host {
         self.send_json(label, event, json)
     }
 
-    fn send_json(&self, label: &str, event: &str, json: String) -> Result<(), String> {
+    pub(crate) fn send_json(&self, label: &str, event: &str, json: String) -> Result<(), String> {
         let view3d = format!("{VIEW3D_PREFIX}{label}");
         if !self.windows.is_open(&view3d) {
             return self.windows.send(label, event, json);

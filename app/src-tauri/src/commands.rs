@@ -263,9 +263,9 @@ pub fn save_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
 #[tauri::command]
 pub async fn capture_3d_image(
     window: WebviewWindow,
-    app: tauri::AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> Result<String, String> {
-    let image = crate::pipe::capture_3d(&app, Some(window.label()), None).await?;
+    let image = host.capture_3d(Some(window.label()), None).await?;
     image["image_base64"]
         .as_str()
         .map(str::to_owned)
@@ -279,9 +279,10 @@ pub async fn export_obj(
     path: String,
     unit: Option<String>,
     window: WebviewWindow,
-    app: tauri::AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> Result<serde_json::Value, String> {
-    crate::pipe::export_obj(&app, Some(window.label()), Some(&path), unit.as_deref()).await
+    host.export_obj(Some(window.label()), Some(&path), unit.as_deref())
+        .await
 }
 
 /// Writes a binary file given as base64 (e.g. a glTF export). Returns the written path.

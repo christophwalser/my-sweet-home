@@ -10,7 +10,9 @@
 mod catalog;
 mod document;
 mod execute;
+mod live;
 mod recovery;
+mod requests;
 mod resources;
 
 pub use catalog::{CatalogDto, CatalogItemDto, LibraryDto, StagedModel};
@@ -70,6 +72,7 @@ pub struct Host {
     next_window: AtomicU32,
     next_id: AtomicU32,
     libraries: Mutex<Option<Arc<LibraryStore>>>,
+    /// Requests that wait for the answer of a window (see `requests`)
     captures: Mutex<HashMap<u64, CaptureSender>>,
     /// Models collected for the furniture import preview, served under /stage/{id}/
     stages: Mutex<HashMap<u32, msh_core::model_package::ModelPackage>>,
@@ -237,22 +240,5 @@ impl Host {
     /// Discovers the library files again (after an import or removal).
     pub fn reload_libraries(&self) {
         *self.libraries.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    }
-
-    /// Registers a pending 3D capture and returns its ID and receiver.
-    pub fn new_capture(&self) -> (u64, oneshot::Receiver<Result<String, String>>) {
-        let id = self.next_capture.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = oneshot::channel();
-        if let Ok(mut c) = self.captures.lock() {
-            c.insert(id, tx);
-        }
-        (id, rx)
-    }
-
-    /// Completes a pending 3D capture with a data URL or an error.
-    pub fn finish_capture(&self, id: u64, result: Result<String, String>) {
-        if let Some(tx) = self.captures.lock().ok().and_then(|mut c| c.remove(&id)) {
-            let _ = tx.send(result);
-        }
     }
 }
