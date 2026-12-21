@@ -132,8 +132,9 @@ The editor as it is today, with these differences:
 
 - **2D:** one finger moves, two fingers zoom, double tap fits the home. A tap puts the person of
   the virtual visit there, on the shown level, and a handle turns it **[user]**.
-- **3D:** one finger turns around the home, two fingers zoom and move.
-  Nothing can be selected **[user]**.
+- **3D:** one finger turns around the home, two fingers zoom and move. A
+  stick for the right thumb moves the view over the ground, which is hard with two fingers
+  **[user]**. Nothing can be selected **[user]**.
 - **Walk:** the view of a visitor; dragging looks around, an on-screen stick moves. It starts
   where the person stands on the plan, so nobody has to walk through the whole home
   **[user]**. Things look equally large with the phone held upright and across: the field of
