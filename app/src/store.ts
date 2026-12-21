@@ -19,6 +19,9 @@ import { usePreferences } from "./preferences";
 import { shareStructure } from "./structure";
 import type { CameraPose } from "./view3d/camera";
 import { followView, isOwn, levelAfterChange, modeAfterChange, type ViewMode } from "./viewFollow";
+import { LOST } from "./web/connection";
+import { saveHomeAs } from "./web/homeActions";
+import { useSession } from "./web/session";
 
 export type { ViewMode } from "./viewFollow";
 
@@ -174,6 +177,20 @@ export const useStore = create<State>((set, get) => ({
     if (!opened) return;
     let path = opened.path?.toLowerCase().endsWith(".sh3d") ? opened.path : null;
     const onServer = platform.kind === "web";
+    if (onServer && saveAs) {
+      const { home, client } = useSession.getState();
+      if (home === null || client === null) {
+        set({ error: errorText(LOST) });
+        return;
+      }
+      await syncCameras();
+      const name = await saveHomeAs(home, client).catch((e) => {
+        set({ error: errorText(e) });
+        return null;
+      });
+      if (name !== null) set({ notice: t("Saved {file}", { file: name }) });
+      return;
+    }
     if (!onServer && (saveAs || !path)) {
       const chosen = await platform.saveFile({
         defaultPath: path ?? `${opened.home.attrs.name ?? "Home"}.sh3d`,

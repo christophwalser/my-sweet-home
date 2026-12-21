@@ -188,6 +188,16 @@ The same dialog exports the plan as PDF, SVG, PNG or **DXF** (a drawing for CAD 
 - Homes saved here open in Sweet Home 3D 7 and keep everything Sweet Home 3D stores, also what this program does not show.
 - **No planning or building guarantee:** dimensions, areas, quantities and prices are not verified and may be inaccurate, and nothing is checked against structural safety, building codes or permits. Have plans checked by qualified professionals before you build, buy or order anything. My Sweet Home is free software without warranty (GNU GPL 3 or later) and not affiliated with the makers of Sweet Home 3D.
 
+# In the browser
+
+My Sweet Home also runs on a server at home. Its address opens the list of homes on the server:
+
+- **New home** and **Upload** add homes; the **⋮** of a home renames, duplicates, downloads or deletes it.
+- The server keeps unsaved changes. A closed tab or a lost connection costs nothing: open the home again and go on. **Save** writes the file, **File › Discard changes** goes back to it.
+- A home that is open in several browsers shows every change in all of them; each keeps its own view.
+- **File › Download** gets the home as a file for the app or for Sweet Home 3D.
+- Imports, libraries, printing, exports, photos and videos are only in the app for Windows. The zoom of the browser sets the size of the user interface.
+
 # Automation
 
 Everything the window can do is also a command for scripts and AI assistants:

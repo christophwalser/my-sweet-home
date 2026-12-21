@@ -5,7 +5,14 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { formatShortcut, t } from "../i18n";
 import { usePreferences } from "../preferences";
 import { useStore } from "../store";
-import { type Command, command, isEnabled, type MenuEntry, runCommand } from "./commands";
+import {
+  type Command,
+  command,
+  isAvailable,
+  isEnabled,
+  type MenuEntry,
+  runCommand,
+} from "./commands";
 import Icon, { type IconName } from "./Icon";
 import MenuList from "./MenuList";
 import { useDarkMode, useUi } from "./uiStore";
@@ -51,6 +58,7 @@ function ToolButton({
   plain?: boolean;
 }) {
   const c = command(id);
+  if (!isAvailable(c)) return null;
   const checked = plain ? undefined : c.checked?.();
   return (
     <button

@@ -38,6 +38,8 @@ export interface Platform {
     windows: boolean;
     /** Scale the whole window */
     zoom: boolean;
+    /** Work with the homes of a server instead of files */
+    server: boolean;
   };
   /** Label of this window ("main", "home-2", "view3d-main"). */
   readonly windowLabel: string;

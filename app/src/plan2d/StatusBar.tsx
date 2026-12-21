@@ -13,6 +13,7 @@ import { useStore } from "../store";
 import Icon, { type IconName } from "../ui/Icon";
 import { useMessages } from "../ui/messages";
 import { formatLength, formatPrecise } from "../units";
+import { ServerStatus } from "../web/ServerStatus";
 import ContextMenu, { type MenuItem } from "./ContextMenu";
 import { gridStep } from "./drawPlan";
 
@@ -291,6 +292,7 @@ function StatusBar() {
           {messages.length}
         </button>
       )}
+      <ServerStatus />
       <span className="plan-status-position">
         {pointer ? `X ${formatPrecise(pointer[0])}   Y ${formatPrecise(pointer[1])}` : ""}
       </span>

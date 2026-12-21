@@ -242,13 +242,15 @@ export default function TextureField({ label, current, mixed, onCommit, target }
             <button type="button" onClick={() => pick("")} disabled={!current && !mixed}>
               {t("None")}
             </button>
-            <button
-              type="button"
-              onClick={() => void chooseImage()}
-              title={t("Import an image as texture (goes into your library 'My textures')")}
-            >
-              {t("Import…")}
-            </button>
+            {platform.can.files && (
+              <button
+                type="button"
+                onClick={() => void chooseImage()}
+                title={t("Import an image as texture (goes into your library 'My textures')")}
+              >
+                {t("Import…")}
+              </button>
+            )}
           </div>
           {pending && (
             <div className="texture-import">

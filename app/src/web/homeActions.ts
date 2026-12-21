@@ -28,6 +28,9 @@ export function stateText({ browsers, unsaved }: ListedHome): string {
   return unsaved ? `${open} ${t("It has unsaved changes.")}` : open;
 }
 
+/** What the actions need to know of a home. */
+type Known = Pick<ListedHome, "name" | "unsaved">;
+
 const paragraphs = (...texts: string[]) => texts.filter(Boolean).join("\n\n");
 
 /** Compares the home on the server with a file that has its name. */
@@ -122,8 +125,41 @@ export function renameHome(home: ListedHome): Promise<string | null> {
   );
 }
 
+/** Saves the open home of this browser (`client`) under another name, which it has from then on. */
+export function saveHomeAs(home: string, client: string): Promise<string | null> {
+  return askName({ title: t("Save as"), confirm: t("Save"), value: home }, async (to) => {
+    try {
+      return await homes.saveAs(home, client, to, "fail");
+    } catch (e) {
+      if (!isCode(e, "exists")) throw e;
+      const replace = await askConfirm({
+        title: t('Replace "{name}"?', { name: to }),
+        message: t("The replaced home stays in the backup folder of the server."),
+        confirm: t("Replace"),
+        danger: true,
+      });
+      // Otherwise asks for another name
+      if (!replace) throw e;
+      return homes.saveAs(home, client, to, "replace");
+    }
+  });
+}
+
+/** Goes back to the home as it was saved last, in every browser that has it open. */
+export async function discardChanges(name: string): Promise<string | null> {
+  const sure = await askConfirm({
+    title: t("Discard the changes?"),
+    message: t('"{name}" goes back to the state in which it was saved last.', { name }),
+    confirm: t("Discard"),
+    danger: true,
+  });
+  if (!sure) return null;
+  await homes.discard(name);
+  return name;
+}
+
 /** Asks which state of a home with unsaved changes is meant; false: cancelled. */
-async function settleChanges(home: ListedHome, title: string): Promise<boolean> {
+async function settleChanges(home: Known, title: string): Promise<boolean> {
   if (!home.unsaved) return true;
   const answer = await askChoice({
     title,
@@ -144,7 +180,7 @@ export async function duplicateHome(home: ListedHome): Promise<string | null> {
   return homes.duplicate(name);
 }
 
-export async function downloadHome(home: ListedHome): Promise<string | null> {
+export async function downloadHome(home: Known): Promise<string | null> {
   const { name } = home;
   if (!(await settleChanges(home, t('Download "{name}"', { name })))) return null;
   const link = document.createElement("a");

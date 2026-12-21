@@ -17,6 +17,10 @@ describe("mnemonics", () => {
   it("skips digits and spaces and gives up when all letters are taken", () => {
     expect(mnemonics(["3D view", "D"])).toEqual(["d", null]);
   });
+
+  it("leaves out letters that commands use with Alt", () => {
+    expect(mnemonics(["File", "Niveaux"], ["n"])).toEqual(["f", "i"]);
+  });
 });
 
 describe("splitAtMnemonic", () => {

@@ -1494,5 +1494,18 @@
   "Create one, or drop a file (.sh3d) from your computer here.": "Créez-en une ou déposez ici un fichier (.sh3d) de votre ordinateur.",
   "Homes": "Maisons",
   "unsaved changes": "modifications non enregistrées",
-  "More for \"{name}\"": "Plus pour « {name} »"
+  "More for \"{name}\"": "Plus pour « {name} »",
+  "Get the home as a file (.sh3d) for this computer": "Obtenir la maison sous forme de fichier (.sh3d) pour cet ordinateur",
+  "Discard changes…": "Abandonner les modifications…",
+  "Go back to the home as it was saved last": "Revenir à la maison telle qu'enregistrée en dernier",
+  "Discard the changes?": "Abandonner les modifications ?",
+  "\"{name}\" goes back to the state in which it was saved last.": "« {name} » revient à l'état dans lequel elle a été enregistrée en dernier.",
+  "Save as": "Enregistrer sous",
+  "Connection lost – reconnecting…": "Connexion perdue – reconnexion…",
+  "A new version is available.": "Une nouvelle version est disponible.",
+  "Nothing is lost: the server keeps the state of the home": "Rien n'est perdu : le serveur garde l'état de la maison",
+  "Reload": "Recharger",
+  "The home was replaced. The previous one is in the backup folder of the server.": "La maison a été remplacée. La précédente est dans le dossier de sauvegarde du serveur.",
+  "\"{name}\" was deleted. It is in the backup folder of the server.": "« {name} » a été supprimée. Elle est dans le dossier de sauvegarde du serveur.",
+  "The home cannot be shown": "La maison ne peut pas être affichée"
 }

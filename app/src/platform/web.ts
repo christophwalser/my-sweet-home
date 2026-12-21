@@ -27,7 +27,7 @@ const missing = (what: string) => Promise.reject(`'${what}' is not available her
 
 export const web: Platform = {
   kind: "web",
-  can: { files: false, windows: false, zoom: false },
+  can: { files: false, windows: false, zoom: false, server: true },
   windowLabel: "main",
   clientId: () => useSession.getState().client,
   invoke: async <T>(command: string, args: Args | Uint8Array = {}) => {

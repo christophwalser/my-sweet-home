@@ -25,7 +25,7 @@ function other(window: WebviewWindow): OtherWindow {
 
 export const tauri: Platform = {
   kind: "desktop",
-  can: { files: true, windows: true, zoom: true },
+  can: { files: true, windows: true, zoom: true, server: false },
   get windowLabel() {
     return getCurrentWebviewWindow().label;
   },

@@ -2,10 +2,10 @@
 
 /**
  * One access key per label: its first letter that no earlier label took, lower case. A label
- * whose letters are all taken gets none (null).
+ * whose letters are all taken gets none (null). `reserved`: letters used otherwise.
  */
-export function mnemonics(labels: string[]): (string | null)[] {
-  const taken = new Set<string>();
+export function mnemonics(labels: string[], reserved: string[] = []): (string | null)[] {
+  const taken = new Set(reserved);
   return labels.map((label) => {
     for (const ch of label.toLowerCase()) {
       if (/\p{L}/u.test(ch) && !taken.has(ch)) {

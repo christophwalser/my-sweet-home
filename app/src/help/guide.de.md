@@ -188,6 +188,16 @@ Die **Einstellungen** (Zahnrad in der Werkzeugleiste) legen Einheiten (cm, mm, m
 - Hier gespeicherte Häuser öffnen sich in Sweet Home 3D 7 und behalten alles, was Sweet Home 3D speichert, auch das, was dieses Programm nicht anzeigt.
 - **Keine Planungs- oder Baugarantie:** Maße, Flächen, Mengen und Preise sind nicht geprüft und können ungenau sein, und nichts wird auf Statik, Bauvorschriften oder Genehmigungen geprüft. Lass Pläne von Fachleuten prüfen, bevor du baust, kaufst oder bestellst. My Sweet Home ist freie Software ohne Gewährleistung (GNU GPL 3 oder neuer) und steht in keiner Verbindung zu den Herstellern von Sweet Home 3D.
 
+# Im Browser
+
+My Sweet Home läuft auch auf einem Server zu Hause. Seine Adresse öffnet die Liste der Häuser am Server:
+
+- **Neues Haus** und **Hochladen** fügen Häuser hinzu; das **⋮** eines Hauses benennt es um, dupliziert, lädt herunter oder löscht es.
+- Der Server behält ungespeicherte Änderungen. Ein geschlossener Tab oder eine unterbrochene Verbindung kostet nichts: Haus wieder öffnen und weitermachen. **Speichern** schreibt die Datei, **Datei › Änderungen verwerfen** kehrt zu ihr zurück.
+- Ein Haus, das in mehreren Browsern offen ist, zeigt jede Änderung in allen; jeder behält seine eigene Ansicht.
+- **Datei › Herunterladen** holt das Haus als Datei für die App oder für Sweet Home 3D.
+- Importe, Bibliotheken, Drucken, Exporte, Fotos und Videos gibt es nur in der App für Windows. Der Zoom des Browsers bestimmt die Größe der Oberfläche.
+
 # Automatisierung
 
 Alles, was das Fenster kann, ist auch ein Befehl für Skripte und KI-Assistenten:

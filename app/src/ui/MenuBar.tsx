@@ -5,7 +5,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { formatShortcut, t } from "../i18n";
-import { MENUS } from "./commands";
+import { ALT_LETTERS, MENUS } from "./commands";
 import Icon from "./Icon";
 import { modalOpen } from "./keyTarget";
 import MenuList, { menuItems } from "./MenuList";
@@ -21,7 +21,14 @@ function MenuBar() {
   /** Element that had the focus before the bar took it */
   const before = useRef<HTMLElement | null>(null);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
-  const accessKeys = useMemo(() => mnemonics(MENUS.map((m) => m.label)), []);
+  const accessKeys = useMemo(
+    () =>
+      mnemonics(
+        MENUS.map((m) => m.label),
+        ALT_LETTERS,
+      ),
+    [],
+  );
 
   const category = (i: number) =>
     ref.current?.querySelectorAll<HTMLButtonElement>(".menu-category")[i];

@@ -46,6 +46,7 @@ import TransformDialog from "./ui/TransformDialog";
 import { initTheme, useUi } from "./ui/uiStore";
 import { formatPrecise } from "./units";
 import View3D from "./view3d/View3D";
+import { ServerHint } from "./web/ServerStatus";
 import "./App.css";
 import { errorText } from "./errorText";
 import { followLanguage, formatDateTime, t } from "./i18n";
@@ -525,7 +526,8 @@ export default function App() {
             </div>
           )}
           {opened && <StatusBar />}
-          {!opened && !loading && (
+          {!opened && platform.can.server && <ServerHint />}
+          {!opened && !loading && !platform.can.server && (
             <div className="empty-hint">
               <p>{t("Open a Sweet Home 3D project (.sh3d) to get started.")}</p>
               <button type="button" onClick={() => void chooseFile()}>
@@ -588,11 +590,13 @@ export default function App() {
                   icon="collapsedown"
                   onClick={() => setLayout({ maximized: "plan" })}
                 />
-                <PaneButton
-                  label={t("Open the 3D view in a separate window")}
-                  icon="detach"
-                  onClick={detach3D}
-                />
+                {platform.can.windows && (
+                  <PaneButton
+                    label={t("Open the 3D view in a separate window")}
+                    icon="detach"
+                    onClick={detach3D}
+                  />
+                )}
               </span>
             </>
           )}
