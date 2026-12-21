@@ -18,6 +18,20 @@ const RULES: Rule[] = [
     /^the file is too large for the server$/,
     () => t("The file is too large for the server. Raise the limit of the reverse proxy."),
   ],
+  [
+    /^this name cannot be used$/,
+    () =>
+      t(
+        'This name cannot be used. Names have up to 100 characters without / \\ : * ? " < > | and do not start or end with a dot.',
+      ),
+  ],
+  [/^a home of this name exists already$/, () => t("A home of this name exists already.")],
+  [/^there is no home of this name$/, () => t("There is no home of this name.")],
+  [
+    /^(no home file|the file cannot be read as a home): (.*)$/,
+    (m) => t("The file is no home that can be opened ({reason}).", { reason: m[2] }),
+  ],
+  [/^'.*' (is not available|cannot be used) here$/, () => t("This is not possible here.")],
   [/^nothing to undo$/, () => t("There is nothing to undo.")],
   [/^nothing to redo$/, () => t("There is nothing to redo.")],
   [/^the clipboard is empty/, () => t("The clipboard is empty. Copy an element first.")],

@@ -1,0 +1,171 @@
+// What can be done with the homes of the server, with the questions it takes. Used by the list
+// of homes and by the editor. Each action resolves with the name of the home afterwards, or
+// null if it was cancelled; errors go to the caller.
+
+import { errorText } from "../errorText";
+import { formatDateTime, formatNumber, t } from "../i18n";
+import { prefs } from "../preferences";
+import { askChoice, askConfirm, askText } from "../ui/ask";
+import { type Conflict, homes, type ListedHome, ServerError } from "./homes";
+
+/** Name of the home in a file, or null if it is no home file. */
+export function nameOfFile(file: string): string | null {
+  return file.match(/^(.+)\.sh3d$/i)?.[1] ?? null;
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1e6) return `${formatNumber(bytes / 1e3, 0)} KB`;
+  return `${formatNumber(bytes / 1e6, bytes < 1e7 ? 1 : 0)} MB`;
+}
+
+/** Tells that others work on the home or that it has unsaved changes; "" if neither. */
+export function stateText({ browsers, unsaved }: ListedHome): string {
+  if (browsers === 0) return unsaved ? t("The home has unsaved changes.") : "";
+  const open =
+    browsers === 1
+      ? t("The home is open in a browser.")
+      : t("The home is open in {n} browsers.", { n: browsers });
+  return unsaved ? `${open} ${t("It has unsaved changes.")}` : open;
+}
+
+const paragraphs = (...texts: string[]) => texts.filter(Boolean).join("\n\n");
+
+/** Compares the home on the server with a file that has its name. */
+export function conflictText(
+  home: ListedHome,
+  file: { size: number; lastModified: number },
+): string {
+  const facts = (time: number, size: number) =>
+    `${formatDateTime(new Date(time))}, ${formatSize(size)}`;
+  return paragraphs(
+    [
+      t("On the server: {facts}", { facts: facts(home.modified, home.size) }),
+      t("This file: {facts}", { facts: facts(file.lastModified, file.size) }),
+    ].join("\n"),
+    stateText(home),
+    t("The replaced home stays in the backup folder of the server."),
+  );
+}
+
+const isCode = (e: unknown, ...codes: string[]) =>
+  e instanceof ServerError && codes.includes(e.code);
+
+/** Asks for a name until `run` accepts it. */
+async function askName(
+  question: { title: string; message?: string; confirm: string; value?: string },
+  run: (name: string) => Promise<string>,
+): Promise<string | null> {
+  let { message, value } = question;
+  for (;;) {
+    const name = await askText({ ...question, message, value, label: t("Name") });
+    if (name === null) return null;
+    try {
+      return await run(name);
+    } catch (e) {
+      if (!isCode(e, "name", "exists")) throw e;
+      message = errorText(e);
+      value = name;
+    }
+  }
+}
+
+async function findHome(name: string): Promise<ListedHome | undefined> {
+  return (await homes.list()).find((h) => h.name === name);
+}
+
+export function newHome(): Promise<string | null> {
+  return askName({ title: t("New home"), confirm: t("Create"), value: t("New home") }, (name) =>
+    homes.create(name, prefs().newWallHeight),
+  );
+}
+
+export async function uploadHome(file: File): Promise<string | null> {
+  const name = nameOfFile(file.name);
+  if (name === null) {
+    throw new Error(`no home file: ${file.name}`);
+  }
+  for (;;) {
+    const existing = await findHome(name);
+    let conflict: Conflict = "fail";
+    if (existing) {
+      const answer = await askChoice({
+        title: t('Replace "{name}"?', { name }),
+        message: conflictText(existing, file),
+        buttons: [
+          { id: "keep", label: t("Keep both") },
+          { id: "replace", label: t("Replace"), danger: true },
+        ],
+        cancel: t("Cancel"),
+      });
+      if (answer === null) return null;
+      conflict = answer as Conflict;
+    }
+    try {
+      return await homes.upload(file, name, conflict);
+    } catch (e) {
+      // Another browser created it meanwhile
+      if (!isCode(e, "exists") || conflict !== "fail") throw e;
+    }
+  }
+}
+
+export function renameHome(home: ListedHome): Promise<string | null> {
+  const { name } = home;
+  return askName(
+    {
+      title: t('Rename "{name}"', { name }),
+      message: stateText(home) || undefined,
+      confirm: t("Rename"),
+      value: name,
+    },
+    async (to) => (to === name ? name : homes.rename(name, to)),
+  );
+}
+
+/** Asks which state of a home with unsaved changes is meant; false: cancelled. */
+async function settleChanges(home: ListedHome, title: string): Promise<boolean> {
+  if (!home.unsaved) return true;
+  const answer = await askChoice({
+    title,
+    message: t("The home has unsaved changes."),
+    buttons: [
+      { id: "save", label: t("Save first") },
+      { id: "saved", label: t("Use the saved state") },
+    ],
+    cancel: t("Cancel"),
+  });
+  if (answer === "save") await homes.save(home.name);
+  return answer !== null;
+}
+
+export async function duplicateHome(home: ListedHome): Promise<string | null> {
+  const { name } = home;
+  if (!(await settleChanges(home, t('Duplicate "{name}"', { name })))) return null;
+  return homes.duplicate(name);
+}
+
+export async function downloadHome(home: ListedHome): Promise<string | null> {
+  const { name } = home;
+  if (!(await settleChanges(home, t('Download "{name}"', { name })))) return null;
+  const link = document.createElement("a");
+  link.href = homes.fileUrl(name);
+  link.download = `${name}.sh3d`;
+  link.click();
+  return name;
+}
+
+export async function deleteHome(home: ListedHome): Promise<string | null> {
+  const { name } = home;
+  const sure = await askConfirm({
+    title: t('Delete "{name}"?', { name }),
+    message: paragraphs(
+      stateText(home),
+      t("The deleted home stays in the backup folder of the server."),
+    ),
+    confirm: t("Delete"),
+    danger: true,
+  });
+  if (!sure) return null;
+  await homes.remove(name);
+  return name;
+}

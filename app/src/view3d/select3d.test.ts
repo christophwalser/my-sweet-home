@@ -1,12 +1,12 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { NO_SECTION } from "./section";
 import {
   clickSelection,
   clipMaterials,
   elementOf,
   isGround,
   keptBy,
-  NO_SECTION,
   SelectionOutline,
   setSectionPlanes,
 } from "./select3d";

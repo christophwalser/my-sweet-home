@@ -11,7 +11,7 @@ import TextureField from "../panels/TextureField";
 import { useStore } from "../store";
 import { useUi } from "../ui/uiStore";
 import { formatLength, useUnit } from "../units";
-import type { SectionSide } from "./select3d";
+import type { SectionSide } from "./section";
 import { dayOfYear, fromDayOfYear, fromMinutes, sectionRange, toMinutes } from "./sunStudy";
 import type { SunInfo } from "./View3D";
 

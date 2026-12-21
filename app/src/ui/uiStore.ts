@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import type { CatalogDragData } from "../api";
 import { addRecent } from "../panels/recentTextures";
-import { NO_SECTION, type Section } from "../view3d/select3d";
+import { NO_SECTION, type Section } from "../view3d/section";
 
 /** Dialogs and panels that commands can open. Only one is open at a time. */
 export type DialogName =
