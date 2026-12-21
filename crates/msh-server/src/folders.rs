@@ -47,7 +47,8 @@ impl From<std::io::Error> for Error {
 }
 
 /// What happens to an upload whose name is taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Conflict {
     Fail,
     /// The previous file becomes the backup copy
