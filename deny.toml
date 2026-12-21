@@ -2,7 +2,7 @@
 # (`cargo deny check licenses sources`). Security advisories are checked with cargo-audit.
 
 [graph]
-targets = ["x86_64-pc-windows-msvc"]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 all-features = false
 
 [licenses]
