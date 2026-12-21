@@ -10,16 +10,16 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-20-online-version-design.md`, sections 7.1, 7.3 (only the folder), 8 (stage 1) and 9.
 
-## Findings this plan is based on (tried on 2026-12-21)
+## Findings this plan is based on (tried on 2026-12-21 with `origin/main` at `02c3177`)
 
-- `cargo test --workspace --exclude msh-app` in `rust:1.99-bookworm`: **one test fails**, `commands::online::feed::tests::addresses_are_resolved_against_the_feed` (it uses a `\\server\share` path). Clippy with `-D warnings` is clean.
+- `cargo test --workspace --exclude msh-app` in `rust:1.99-bookworm`: 513 tests pass, **one fails**, `commands::online::feed::tests::addresses_are_resolved_against_the_feed` (it uses a `\\server\share` path). Clippy with `-D warnings` is clean.
 - `msh` built there also runs in a bare `debian:bookworm-slim`.
 - **Texts are missing in PNG and PDF exports on Linux, without any message**, also with fonts installed (DejaVu): `sans-serif` means "Arial" to the font library. No test notices.
 - The catalog tests pass on Linux only because they set `APPDATA`; without it there is no library folder and no place for settings.
 
 ## Global Constraints
 
-- Work on the branch `feat/portable-core`, made from `main`. **Not** from `prototype/online-version`: nothing of the prototype (`msh-proto`, `app/src/proto`) comes along. No push, no pull request and no merge without the user's word.
+- Work on the branch `feat/portable-core`, made from `origin/main` (`02c3177` or later; the local `main` is behind it and lacks wall openings and doorsteps). Then cherry-pick only the commits of this design and its plans from the local `main` (`git log origin/main..main -- docs/superpowers`, without the terrain design). **Not** from `prototype/online-version`: nothing of the prototype (`msh-proto`, `app/src/proto`) comes along. No push, no pull request and no merge without the user's word.
 - **No visible change in the Windows app.** Names and parameters of the Tauri commands, names of the events, their JSON and the folders on Windows stay exactly as they are. `app/src` (frontend) is not changed.
 - "The Windows app must not get slower" (spec, section 9): `scripts/perf.ps1` before and after, see Task 8.
 - The desktop app stays Windows only (D4). Linux means x86-64, core, CLI and `msh-host`; `msh-app` is not built there.
@@ -176,7 +176,7 @@ fn texts_are_drawn_in_pictures() {
 - [ ] **Step 2:** `.\scripts\check-linux.ps1 -Package msh-export`. Expected: does not compile; with only the third test added first, that one FAILS on Linux and passes on Windows (this is the bug).
 - [ ] **Step 3: Implement.** `const SANS_SERIF: [&str; 4] = ["Arial", "Liberation Sans", "DejaVu Sans", "Noto Sans"]`; none of them installed: the first family there is. `svg_options` loads the system fonts, calls `set_sans_serif_family`, and returns the error only if a page contains `<text` and there is no font. No font is added to the repository: Liberation Sans has the widths of Arial, so exports of the server and the PC look the same, and Debian offers it as a package. **[call]**
 - [ ] **Step 4:** `fonts-liberation` is installed in the CI job; `check-linux.ps1` stays without it (DejaVu), so both ways are tested. Run the script and `cargo test -p msh-export -p msh-core` on Windows. Expected: pass.
-- [ ] **Step 5: Look at it.** Export a plan with a label as PNG and PDF in the container and open both: the text is there. On Windows the PNG of the same home is byte for byte the one of `main`.
+- [ ] **Step 5: Look at it.** Export a plan with a label as PNG and PDF in the container and open both: the text is there. On Windows the PNG of the same home is byte for byte the one from before.
 - [ ] **Step 6: Commit:** `Draw texts in exports without Arial`
 
 ### Task 4: Live connection without a named pipe
@@ -227,10 +227,10 @@ pub const CATALOG_CHANGED_EVENT: &str = "catalog-changed";
 
 The other methods of `AppState` (`focused`, `set_focused`, `new_window_label`, `set_pending_open`, `take_pending_open`, `set_pending_recovery`, `take_pending_recovery`, `current`, `close_doc`, `install_doc`, `doc_content`, `libraries`, `reload_libraries`, `stage_model`, `staged_file`, `new_capture`, `finish_capture`), `home_label`, `VIEW3D_PREFIX`, `perf_on` and `take_perf` keep name and signature and move along. `LibraryStore` moves in this task already, because `Host` holds it.
 
-- [ ] **Step 1: Measure the starting point**, before anything moves. Build `main` as release, copy `msh-app.exe` to `target\perf\before\`. Three runs of `scripts/perf.ps1` with the reference home (`tests/corpus/private/reference-home.sh3d`) and three with the example home; keep the reports in `target\perf\before\`. The script gets a parameter `-Exe <path>` for that.
+- [ ] **Step 1: Measure the starting point**, before anything moves. Build the starting point of the branch as release, copy `msh-app.exe` to `target\perf\before\`. Three runs of `scripts/perf.ps1` with the reference home (`tests/corpus/private/reference-home.sh3d`) and three with the example home; keep the reports in `target\perf\before\`. The script gets a parameter `-Exe <path>` for that.
 - [ ] **Step 2: Failing tests** in `tests/homes.rs` with `TestWindows` (`open(&str)`, `close(&str)`, `events() -> Vec<(String, String, Value)>`):
   - `the_first_change_sends_the_whole_home_and_later_ones_only_the_changes`: `home_new`, then two `wall_add`: first event has `home` and no `changes`; the next ones have `changes`, and `base` equals the `seq` before.
-  - `the_events_keep_their_fields`: the sorted keys of both kinds of events equal the lists written in the test (taken from `HomeView` and `HomePatch`, camelCase). The frontend depends on them.
+  - `the_events_keep_their_fields`: the sorted keys of both kinds of events equal the lists written in the test (taken from `HomeView` with the flattened `Derived`, and `HomePatch`, camelCase). The frontend depends on them.
   - `a_3d_window_gets_the_changes_only_while_it_is_open`: opened later and closed again; `execute` succeeds each time.
   - `a_failing_window_does_not_fail_the_command`: `send` returns `Err`; the wall is in the home afterwards.
   - `commands_without_a_window_go_to_the_home_focused_last`, also after focusing its 3D window.
