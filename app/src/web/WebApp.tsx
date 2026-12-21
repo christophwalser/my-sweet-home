@@ -4,6 +4,11 @@ import { lazy } from "react";
 import { homeOfAddress } from "./homes";
 import StartPage from "./StartPage";
 
+// Makes the page installable as an app; browsers allow it on secure pages only
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("no service worker", e));
+}
+
 const Editor = lazy(() => import("./Editor"));
 
 export default function WebApp() {

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#141619" media="(prefers-color-scheme: dark)" />
+    <title>My Sweet Home</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: "Segoe UI", system-ui, sans-serif;
+      }
+      body {
+        display: flex;
+        min-height: 100vh;
+        margin: 0;
+        align-items: center;
+        justify-content: center;
+        background: light-dark(#eef0f3, #141619);
+        color: light-dark(#1c2028, #e8eaee);
+      }
+      main {
+        max-width: 26rem;
+        padding: 24px;
+        text-align: center;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.4rem;
+      }
+      button {
+        margin-top: 8px;
+        padding: 10px 22px;
+        border: 0;
+        border-radius: 8px;
+        background: light-dark(#2f6fde, #6ea1ff);
+        color: light-dark(#ffffff, #0e1116);
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 id="title">The server cannot be reached</h1>
+      <p id="text">
+        Your homes are on the server at home. Away from home, turn on the VPN first.
+      </p>
+      <button type="button" id="again">Try again</button>
+    </main>
+    <script>
+      // Kept alone on the device: it cannot use the translations of the app
+      if (/^de\b/i.test(navigator.language)) {
+        document.documentElement.lang = "de";
+        document.getElementById("title").textContent = "Der Server ist nicht erreichbar";
+        document.getElementById("text").textContent =
+          "Deine Häuser liegen am Server zu Hause. Schalte unterwegs zuerst das VPN ein.";
+        document.getElementById("again").textContent = "Erneut versuchen";
+      }
+      const again = () => window.location.reload();
+      document.getElementById("again").addEventListener("click", again);
+      window.addEventListener("online", again);
+    </script>
+  </body>
+</html>
