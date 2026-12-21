@@ -47,6 +47,14 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# The server in the browser version: an error in one command must not end it for all
+[profile.server]
+inherits = "release"
+panic = "unwind"
+# Links in parallel: an update should not take minutes to build
+codegen-units = 16
+lto = "thin"
+
 # Compression is slow without optimizations; keeps tests with large archives fast
 [profile.dev.package]
 miniz_oxide.opt-level = 3
