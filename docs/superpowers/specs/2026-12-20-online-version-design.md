@@ -279,8 +279,11 @@ The editor as it is today, with these differences:
 ### 7.7 Operation
 
 - Debian container, one program and one data folder, started by systemd. **[call]**
-- One script on the PC builds, copies and restarts. Before replacing the program it makes sure
-  open homes are written to their recovery copies.
+- One script on the PC builds, copies and restarts, so that Claude can update the server when the
+  user says so **[user]**. Before replacing the program it makes sure open homes are written to
+  their recovery copies. If the new version does not answer afterwards, the one before comes back.
+- The script reaches the container through SSH with a key of its own that can do nothing but
+  hand over and install a package. The Proxmox host is not involved. **[call]**
 - Backup is the normal Proxmox backup of the container.
 - The editor shows the version of the server. After an update open tabs ask to reload.
 
@@ -378,7 +381,9 @@ home server behind the reverse proxy.
   slower. Nearly all of this time is drawing the 3D view, not the network.
 - **By hand** the user finds moving walls and furniture on the PC smooth.
 - The phone never lost the 3D view for lack of memory.
-- The core and its tests run on Linux without changes.
+- The core runs on Linux. Tried again on 2026-12-21 with all tests: one test expects a Windows
+  path, and **PNG and PDF exports leave out all texts** without a message, because the font
+  library looks for Arial. Stage 1 fixes both.
 - Without Wi-Fi and VPN the phone does not reach the page (checked by the user).
 - The phone viewer of section 6.3 was tried in the prototype; the wishes of the user from that
   are part of the section now.
