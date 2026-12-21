@@ -14,15 +14,16 @@
 //! - `capture_3d` – returns a PNG of the 3D view (`{"mode": "aerial" | "observer", "width": 1200}`)
 //! - `status` – app name, version and the open home
 //!
-//! The pipe only accepts local clients of the same user session.
+//! The pipe only accepts local clients of the same user session. The app runs only on Windows;
+//! elsewhere [`Client::connect`] says so.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use std::time::Duration;
 
 /// Name of the named pipe the app listens on.
+#[cfg(windows)]
 pub const PIPE_NAME: &str = r"\\.\pipe\my-sweet-home";
 
 /// A request from a client.
@@ -67,6 +68,8 @@ impl Response {
 pub enum ClientError {
     /// The app is not running (or not listening)
     NotRunning,
+    /// There is no app to connect to on this system
+    NotAvailable,
     Io(std::io::Error),
     /// The app answered with an error
     Remote(String),
@@ -77,6 +80,10 @@ impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotRunning => write!(f, "My Sweet Home is not running (start the app first)"),
+            Self::NotAvailable => write!(
+                f,
+                "live control works only with the Windows app on the same computer"
+            ),
             Self::Io(e) => write!(f, "connection error: {e}"),
             Self::Remote(e) => write!(f, "{e}"),
             Self::Protocol(e) => write!(f, "protocol error: {e}"),
@@ -93,26 +100,36 @@ pub struct Client {
     next_id: u64,
 }
 
-/// Windows error code when all pipe instances are busy.
-const ERROR_PIPE_BUSY: i32 = 231;
+/// Opens the pipe of the running app. Retries briefly if all pipe instances are busy.
+#[cfg(windows)]
+fn open() -> Result<File, ClientError> {
+    /// Windows error code when all pipe instances are busy.
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut attempts = 0;
+    loop {
+        match File::options().read(true).write(true).open(PIPE_NAME) {
+            Ok(f) => return Ok(f),
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 50 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ClientError::NotRunning);
+            }
+            Err(e) => return Err(ClientError::Io(e)),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn open() -> Result<File, ClientError> {
+    Err(ClientError::NotAvailable)
+}
 
 impl Client {
-    /// Connects to the running app. Retries briefly if all pipe instances are busy.
+    /// Connects to the running app.
     pub fn connect() -> Result<Self, ClientError> {
-        let mut attempts = 0;
-        let file = loop {
-            match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
-                Ok(f) => break f,
-                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && attempts < 50 => {
-                    attempts += 1;
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    return Err(ClientError::NotRunning);
-                }
-                Err(e) => return Err(ClientError::Io(e)),
-            }
-        };
+        let file = open()?;
         let reader = BufReader::new(file.try_clone().map_err(ClientError::Io)?);
         Ok(Self {
             reader,
@@ -169,6 +186,17 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn live_control_needs_windows() {
+        let e = Client::connect().err().unwrap();
+        assert!(matches!(e, ClientError::NotAvailable));
+        assert_eq!(
+            e.to_string(),
+            "live control works only with the Windows app on the same computer"
+        );
+    }
 
     #[test]
     fn response_roundtrip() {
