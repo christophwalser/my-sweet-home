@@ -2652,8 +2652,10 @@ version = "0.2.0"
 dependencies = [
  "msh-catalog",
  "msh-core",
- "msh-format",
  "msh-host",
+ "serde",
+ "serde_json",
+ "tokio",
  "uuid",
 ]
 

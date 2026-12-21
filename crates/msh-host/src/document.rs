@@ -108,6 +108,16 @@ impl ActiveDoc {
         update
     }
 
+    /// From now on updates carry only changes: the browsers of a shared home load the whole
+    /// home themselves.
+    pub(crate) fn whole_home_is_known(&mut self) {
+        self.sent = Some(Sent {
+            id: self.id,
+            home: self.doc.home().clone(),
+            derived: Derived::of(self.doc.home()),
+        });
+    }
+
     fn resources(&self) -> Option<BTreeMap<String, String>> {
         self.addresses.as_ref().map(|a| a.0.clone())
     }

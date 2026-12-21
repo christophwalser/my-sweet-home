@@ -313,8 +313,6 @@ fn addresses_of_new_content_come_with_the_change() {
         windows.take().pop().unwrap().payload
     };
     let wall = json!({ "x_start": 0, "y_start": 0, "x_end": 300, "y_end": 0 });
-    let full = execute("wall_add", wall.clone());
-    assert_eq!(full["resources"], json!({}));
     assert!(execute("wall_add", wall.clone()).get("resources").is_none());
     let image = json!({
         "image_base64": one_pixel(), "scale_distance": 100,

@@ -66,12 +66,26 @@ impl Host {
             active.revision = 1;
             active.autosaved = 1;
         }
+        active.whole_home_is_known();
         active
     }
 
-    /// Gives an open home another key, file and name, with its undo history.
-    pub fn move_doc(&self, from: &str, to: &str, path: &Path, shown: &str) {
+    /// Gives a home another file and name and, if it is open, another key; its undo history
+    /// stays. `move_file` runs while no command can save the home; if it fails, nothing changes.
+    pub fn move_doc<E>(
+        &self,
+        from: &str,
+        to: &str,
+        path: &Path,
+        shown: &str,
+        move_file: impl FnOnce() -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut moved = Ok(());
         self.publish(|docs| {
+            moved = move_file();
+            if moved.is_err() {
+                return None;
+            }
             let mut active = docs.remove(from)?;
             active.doc.path = Some(path.to_owned());
             active.shown = Some(shown.into());
@@ -79,6 +93,16 @@ impl Host {
             docs.insert(to.to_owned(), active);
             Some((to.to_owned(), serde_json::to_string(&update).ok()?))
         });
+        moved
+    }
+
+    /// Writes an open home to another file; the home itself stays as it is.
+    pub fn save_copy(&self, home: &str, path: &Path) -> Result<(), String> {
+        self.with_docs(|docs| docs.get(home).map(|d| d.doc.recovery_copy()))
+            .flatten()
+            .ok_or(crate::NOT_OPEN)?
+            .save(path)
+            .map_err(|e| e.to_string())
     }
 
     /// Changes the documents and sends what `change` returns to a home, in the order of the

@@ -112,7 +112,8 @@ impl Folders {
         &self.root
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    /// Where the file of a home with a checked name is.
+    pub fn path(&self, name: &str) -> PathBuf {
         self.root.join("homes").join(format!("{name}.sh3d"))
     }
 
@@ -207,8 +208,15 @@ impl Folders {
         Ok(copy)
     }
 
-    pub fn remove(&self, name: &str) -> Result<(), Error> {
-        Ok(std::fs::remove_file(self.file(name)?)?)
+    /// Moves the file of a home to `backup/`, which needs no space: deleting works on a full
+    /// disk. Its unsaved state is kept as well, if there is one and space for it.
+    pub fn remove(&self, name: &str, unsaved: Option<&Path>) -> Result<(), Error> {
+        let file = self.file(name)?;
+        let dir = self.root.join("backup");
+        if let Some(unsaved) = unsaved {
+            let _ = self.copy(unsaved, &dir.join(format!("{name} (unsaved).sh3d")));
+        }
+        Ok(std::fs::rename(file, dir.join(format!("{name}.sh3d")))?)
     }
 
     /// Keeps the file of a home, and its unsaved state if there is one, in `backup/`. Only the
@@ -381,7 +389,7 @@ mod tests {
             assert_eq!(check_name(name), Err(Error::Name), "{name:?}");
             assert_eq!(f.file(name), Err(Error::Name), "{name:?}");
             assert_eq!(f.new_file(name), Err(Error::Name), "{name:?}");
-            assert_eq!(f.remove(name), Err(Error::Name), "{name:?}");
+            assert_eq!(f.remove(name, None), Err(Error::Name), "{name:?}");
             assert_eq!(f.create(name, 250.0), Err(Error::Name), "{name:?}");
             assert_eq!(
                 f.take_upload(&upload(&f, 1.0), name, Conflict::Keep, None),
@@ -532,13 +540,17 @@ mod tests {
     }
 
     #[test]
-    fn removing_deletes_only_this_home() {
-        let (_data, f) = Data::new();
+    fn a_removed_home_is_kept_in_the_backup() {
+        let (data, f) = Data::new();
         f.create("a", 1.0).unwrap();
         f.create("b", 2.0).unwrap();
-        f.remove("a").unwrap();
+        let unsaved = upload(&f, 1.5);
+        f.remove("a", Some(&unsaved)).unwrap();
         assert_eq!(names(&f), ["b"]);
-        assert_eq!(f.remove("a"), Err(Error::Missing));
+        assert_eq!(height(&data.0.join("backup/a.sh3d")), Some(1.0));
+        let kept = data.0.join("backup/a (unsaved).sh3d");
+        assert_eq!(height(&kept), Some(1.5));
+        assert_eq!(f.remove("a", None), Err(Error::Missing));
     }
 
     #[test]

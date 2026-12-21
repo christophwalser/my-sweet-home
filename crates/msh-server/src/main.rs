@@ -2,5 +2,9 @@
 
 #[allow(dead_code)]
 mod folders;
+#[allow(dead_code)]
+mod hub;
+#[cfg(test)]
+mod testing;
 
 fn main() {}

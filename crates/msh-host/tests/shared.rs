@@ -62,11 +62,12 @@ fn an_update_names_who_ran_the_command() {
     let path = write_home(&root, "Haus");
     let (host, windows) = shared();
     open(&host, &path);
-    // The whole home first, then only the changes
     for by in ["b1", "b2"] {
         add_wall(&host, Some(by), 100.0);
         let events = windows.take();
         assert_eq!(events.len(), 1);
+        // The browsers load the whole home themselves
+        assert!(events[0].payload.get("home").is_none());
         assert_eq!(events[0].payload["by"], by);
     }
     add_wall(&host, None, 200.0);
@@ -151,8 +152,13 @@ fn a_moved_home_keeps_its_undo_history() {
     let state = host.state(HOME).unwrap();
     windows.take();
     let to = root.join("Neu.sh3d");
-    std::fs::rename(&path, &to).unwrap();
-    host.move_doc(HOME, "home:Neu", &to, "Neu.sh3d");
+    let busy = host.move_doc(HOME, "home:Neu", &to, "Neu.sh3d", || Err("busy"));
+    assert_eq!(busy, Err("busy"));
+    assert_eq!(host.state(HOME), Some(state));
+    host.move_doc(HOME, "home:Neu", &to, "Neu.sh3d", || {
+        std::fs::rename(&path, &to)
+    })
+    .unwrap();
     assert!(!host.is_open(HOME));
     let events = windows.take();
     assert_eq!(events.len(), 1);
@@ -164,6 +170,23 @@ fn a_moved_home_keeps_its_undo_history() {
     host.execute_as("home:Neu", None, "home_save", json!({}))
         .unwrap();
     assert!(to.exists() && !path.exists());
+}
+
+#[test]
+fn a_copy_leaves_the_home_as_it_is() {
+    let Some(root) = isolated("a_copy_leaves_the_home_as_it_is") else {
+        return;
+    };
+    let path = write_home(&root, "Haus");
+    let (host, windows) = shared();
+    open(&host, &path);
+    add_wall(&host, None, 100.0);
+    windows.take();
+    let copy = root.join("Kopie.sh3d");
+    host.save_copy(HOME, &copy).unwrap();
+    assert!(host.is_modified(HOME) && windows.take().is_empty());
+    let saved = |p: &Path| msh_core::Document::open(p).unwrap().home().walls.len();
+    assert_eq!((saved(&copy), saved(&path)), (2, 1));
 }
 
 #[test]
