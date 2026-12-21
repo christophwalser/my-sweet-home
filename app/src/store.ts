@@ -18,8 +18,9 @@ import { platform } from "./platform";
 import { usePreferences } from "./preferences";
 import { shareStructure } from "./structure";
 import type { CameraPose } from "./view3d/camera";
+import { followView, isOwn, levelAfterChange, modeAfterChange, type ViewMode } from "./viewFollow";
 
-export type ViewMode = "aerial" | "observer";
+export type { ViewMode } from "./viewFollow";
 
 /** Selection ID of the virtual visitor in the plan (not an element of the home). */
 export const VISITOR_ID = "observer";
@@ -108,20 +109,6 @@ type State = {
 /** The catalog changed while it was being read. */
 let catalogStale = false;
 
-/** Level to select after the home changed: keep the current one if it still exists. */
-function levelAfterChange(
-  next: OpenedHome,
-  prev: OpenedHome | null,
-  current: string | null,
-): string | null {
-  const levels = next.home.levels;
-  const homeSelected = next.home.attrs.selected_level;
-  // A command selected another level (e.g. level_add): follow it
-  if (homeSelected && homeSelected !== prev?.home.attrs.selected_level) return homeSelected;
-  if (current && levels.some((l) => l.attrs.id === current)) return current;
-  return levels.find((l) => l.attrs.id === homeSelected)?.attrs.id ?? levels[0]?.attrs.id ?? null;
-}
-
 export const useStore = create<State>((set, get) => ({
   opened: null,
   selectedLevel: null,
@@ -186,7 +173,8 @@ export const useStore = create<State>((set, get) => ({
     const opened = get().opened;
     if (!opened) return;
     let path = opened.path?.toLowerCase().endsWith(".sh3d") ? opened.path : null;
-    if (saveAs || !path) {
+    const onServer = platform.kind === "web";
+    if (!onServer && (saveAs || !path)) {
       const chosen = await platform.saveFile({
         defaultPath: path ?? `${opened.home.attrs.name ?? "Home"}.sh3d`,
         filters: [{ name: "Sweet Home 3D", extensions: ["sh3d"] }],
@@ -196,9 +184,10 @@ export const useStore = create<State>((set, get) => ({
     }
     // The camera moves are kept in the 3D view until now (they are no undo steps)
     await syncCameras();
-    const saved = await get().run("home_save", { path });
+    // A server knows its file and gets no path
+    const saved = await get().run("home_save", onServer ? {} : { path });
     if (saved !== undefined) {
-      set({ notice: t("Saved {file}", { file: path.split(/[\\/]/).pop() ?? path }) });
+      set({ notice: t("Saved {file}", { file: path?.split(/[\\/]/).pop() ?? "" }) });
     }
   },
 
@@ -270,37 +259,33 @@ export function applyUpdate(update: HomeUpdate): void {
 export function applyHome(received: OpenedHome, patched = false): void {
   const { opened: prev, selectedLevel, viewMode, selection } = useStore.getState();
   const newHome = prev?.id !== received.id;
+  const before = newHome ? null : prev;
+  const own = isOwn(received.by, platform.clientId());
   // The backend sends the whole home after every change. The parts that did not change keep
   // their identity, so the views redo only what changed (the 3D view keeps the objects of all
   // other furniture, lists skip their rows). The home itself is always a new object: that is
   // how the views see that a command was applied.
   const next: OpenedHome =
-    prev && !newHome && !patched
+    before && !patched
       ? {
           ...received,
-          home: { ...shareStructure(prev.home, received.home) },
-          wallShapes: shareStructure(prev.wallShapes, received.wallShapes),
-          doorsteps: shareStructure(prev.doorsteps, received.doorsteps),
-          roomFloors: shareStructure(prev.roomFloors, received.roomFloors),
+          home: { ...shareStructure(before.home, received.home) },
+          wallShapes: shareStructure(before.wallShapes, received.wallShapes),
+          doorsteps: shareStructure(before.doorsteps, received.doorsteps),
+          roomFloors: shareStructure(before.roomFloors, received.roomFloors),
         }
       : received;
   setDocAddresses(next.id, next.resources);
   // Keep only selected elements that still exist (e.g. after undo or delete)
   const ids = newHome ? new Set<string>() : allIds(next);
   useStore.setState({
-    opened: next,
+    opened: { ...next, follow: followView(before, next, own) },
     // The same array while nothing left the home: views that follow the selection rest
     selection: selection.every((id) => ids.has(id))
       ? selection
       : selection.filter((id) => ids.has(id)),
-    selectedLevel: levelAfterChange(next, newHome ? null : prev, newHome ? null : selectedLevel),
-    // A command may switch the camera (e.g. viewpoint_go): follow it
-    viewMode:
-      newHome || next.home.attrs.camera !== prev?.home.attrs.camera
-        ? next.home.attrs.camera === "observerCamera"
-          ? "observer"
-          : "aerial"
-        : viewMode,
+    selectedLevel: levelAfterChange(next, before, newHome ? null : selectedLevel, own),
+    viewMode: modeAfterChange(next, before, viewMode, own),
     visitorPose: newHome ? null : useStore.getState().visitorPose,
   });
 }

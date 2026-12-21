@@ -2,6 +2,8 @@
 // (crates/msh-model). Only the fields used by the frontend are declared.
 // Lengths are in centimeters, angles in radians, colors are ARGB numbers.
 
+import type { ViewFollow } from "./viewFollow";
+
 export type Pt = [number, number];
 
 export type TextStyle = {
@@ -424,6 +426,8 @@ export type OpenedHome = {
   resources?: Record<string, string>;
   /** Homes on a server: the browser whose command led to this state */
   by?: string;
+  /** What the view of this window follows (set when the state is applied) */
+  follow?: ViewFollow;
 };
 
 /** Calls `fn` for every piece, hidden ones too, expanding groups. */

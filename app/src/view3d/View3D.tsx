@@ -22,6 +22,7 @@ import { usePreferences } from "../preferences";
 import { poseParams, useStore, type ViewMode } from "../store";
 import Icon from "../ui/Icon";
 import { useUi } from "../ui/uiStore";
+import { followView } from "../viewFollow";
 import { buildAnnotations } from "./annotations";
 import {
   buildGround,
@@ -1340,6 +1341,7 @@ export default function View3D() {
     const c = ctx.current;
     if (!c || !opened) return;
     const P = poses.current;
+    const follow = opened.follow ?? followView(null, opened, true);
     const observer = viewMode === "observer";
     let modeChanged = modeRef.current !== viewMode;
     if (P.home !== opened.id) {
@@ -1347,7 +1349,7 @@ export default function View3D() {
       P.observer = null;
       P.aerial = null;
       P.seen = {};
-      P.moves = opened.cameraMoves;
+      P.moves = follow.moves;
       userMoved.current = false;
       modeChanged = true;
     } else if (modeChanged && modeRef.current) {
@@ -1362,23 +1364,12 @@ export default function View3D() {
 
     const role = observer ? "observerCamera" : "topCamera";
     const stored = opened.home.cameras.find((cam) => cam.attrs.role === role);
-    // Only the pose counts: the time (sun) and the lens (photo) do not move the view
-    const storedKey = stored
-      ? JSON.stringify([
-          stored.attrs.x,
-          stored.attrs.y,
-          stored.attrs.z,
-          stored.attrs.yaw,
-          stored.attrs.pitch,
-          stored.attrs.field_of_view,
-        ])
-      : "";
     // The stored camera was moved by a command (point of view, CLI, MCP), maybe to the
     // same place again, or changed when another home state was loaded
-    const moved = opened.cameraMoves !== P.moves;
-    P.moves = opened.cameraMoves;
-    const external = stored !== undefined && (moved || P.seen[role] !== storedKey);
-    P.seen[role] = storedKey;
+    const moved = follow.moves !== P.moves;
+    P.moves = follow.moves;
+    const external = stored !== undefined && (moved || P.seen[role] !== follow[role]);
+    P.seen[role] = follow[role];
     const local = observer ? P.observer : P.aerial;
 
     if (observer) {
