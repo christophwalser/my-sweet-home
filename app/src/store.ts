@@ -1,7 +1,13 @@
 // Global UI state (zustand).
 
 import { create } from "zustand";
-import { api, type CatalogData, HOME_CHANGED_EVENT } from "./api";
+import {
+  api,
+  type CatalogData,
+  HOME_CHANGED_EVENT,
+  setDocAddresses,
+  setLibraryVersions,
+} from "./api";
 import { errorText } from "./errorText";
 import { applyPatch, type HomeUpdate, isPatch } from "./homePatch";
 import { language, t } from "./i18n";
@@ -210,6 +216,7 @@ export const useStore = create<State>((set, get) => ({
       do {
         catalogStale = false;
         const all = await api.catalogLoad(lang);
+        setLibraryVersions(all.libraries);
         const shown = new Set(all.libraries.filter((l) => !l.hidden).map((l) => l.index));
         set({
           catalogAll: all,
@@ -277,6 +284,7 @@ export function applyHome(received: OpenedHome, patched = false): void {
           roomFloors: shareStructure(prev.roomFloors, received.roomFloors),
         }
       : received;
+  setDocAddresses(next.id, next.resources);
   // Keep only selected elements that still exist (e.g. after undo or delete)
   const ids = newHome ? new Set<string>() : allIds(next);
   useStore.setState({

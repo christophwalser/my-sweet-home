@@ -6,6 +6,18 @@ import { t } from "./i18n";
 type Rule = [RegExp, (m: RegExpMatchArray) => string];
 
 const RULES: Rule[] = [
+  [
+    /^the connection to the server is lost$/,
+    () => t("There is no connection to the server. It is restored automatically."),
+  ],
+  [
+    /^the server answered (\d+)$/,
+    (m) => t("The server cannot be reached at the moment ({code}).", { code: m[1] }),
+  ],
+  [
+    /^the file is too large for the server$/,
+    () => t("The file is too large for the server. Raise the limit of the reverse proxy."),
+  ],
   [/^nothing to undo$/, () => t("There is nothing to undo.")],
   [/^nothing to redo$/, () => t("There is nothing to redo.")],
   [/^the clipboard is empty/, () => t("The clipboard is empty. Copy an element first.")],

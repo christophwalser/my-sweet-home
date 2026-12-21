@@ -25,6 +25,9 @@ export type HomePatch = {
   undoHistory: string[];
   redoHistory: string[];
   cameraMoves: number;
+  /** See OpenedHome; only if contents were added or removed */
+  resources?: Record<string, string>;
+  by?: string;
   changes: {
     /** Changed fields of the home with their new values */
     fields: Record<string, unknown>;
@@ -124,5 +127,7 @@ export function applyPatch(prev: OpenedHome, patch: HomePatch): OpenedHome | nul
     undoHistory: patch.undoHistory,
     redoHistory: patch.redoHistory,
     cameraMoves: patch.cameraMoves,
+    resources: patch.resources ?? prev.resources,
+    by: patch.by,
   };
 }

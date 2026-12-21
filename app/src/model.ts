@@ -420,6 +420,10 @@ export type OpenedHome = {
   redoHistory?: string[];
   /** Counts camera moves by commands (camera_set, viewpoint_go) */
   cameraMoves: number;
+  /** Homes on a server: addresses of the contents by the first part of their names */
+  resources?: Record<string, string>;
+  /** Homes on a server: the browser whose command led to this state */
+  by?: string;
 };
 
 /** Calls `fn` for every piece, hidden ones too, expanding groups. */

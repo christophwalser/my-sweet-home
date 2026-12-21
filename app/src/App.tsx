@@ -180,6 +180,11 @@ export default function App() {
   useEffect(() => {
     // Changes from the UI, the CLI (--live) and the MCP server arrive as events
     const unsubscribe = subscribeToHomeChanges();
+    const stop = () => {
+      void unsubscribe.then((off) => off());
+    };
+    // In the browser the connection brings the home of the address (web/Editor.tsx)
+    if (platform.kind === "web") return stop;
     // After a reload the backend may already have a home open
     api
       .currentHome()
@@ -205,9 +210,7 @@ export default function App() {
         else if (!useStore.getState().opened) await run("home_new", newHomeParams());
       })
       .catch((e) => useStore.setState({ error: errorText(e) }));
-    return () => {
-      void unsubscribe.then((off) => off());
-    };
+    return stop;
   }, [openHome, run]);
 
   // Views of the furniture from above for exports from the CLI or MCP server (live control)
