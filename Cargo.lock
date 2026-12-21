@@ -2647,6 +2647,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "msh-server"
+version = "0.2.0"
+dependencies = [
+ "msh-catalog",
+ "msh-core",
+ "msh-format",
+ "msh-host",
+ "uuid",
+]
+
+[[package]]
 name = "muda"
 version = "0.22.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

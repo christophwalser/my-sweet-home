@@ -308,7 +308,7 @@ fn addresses_of_new_content_come_with_the_change() {
     let path = root.join("Haus.sh3d");
     Document::default().file.save(&path).unwrap();
     host.open_file("home:Haus", &path, "Haus.sh3d").unwrap();
-    let mut execute = |command: &str, params: Value| {
+    let execute = |command: &str, params: Value| {
         host.execute_as("home:Haus", None, command, params).unwrap();
         windows.take().pop().unwrap().payload
     };
