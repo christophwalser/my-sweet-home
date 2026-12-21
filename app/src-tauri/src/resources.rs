@@ -9,83 +9,18 @@
 //! Relative references inside models (OBJ → MTL → textures) resolve naturally
 //! because the URL mirrors the ZIP folder structure.
 
-use crate::state::AppState;
-use std::collections::HashMap;
-use std::fs::File;
-use std::io::BufReader;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use msh_host::Host;
+use std::path::Path;
+use std::sync::Arc;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{AppHandle, Manager, Runtime};
-
-type Archive = zip::ZipArchive<BufReader<File>>;
-
-/// Opened library archives plus an index from entry name to library.
-#[derive(Default)]
-pub struct LibraryStore {
-    pub paths: Vec<PathBuf>,
-    archives: Mutex<HashMap<usize, Arc<Mutex<Archive>>>>,
-    entry_index: OnceLock<HashMap<String, usize>>,
-}
-
-impl LibraryStore {
-    pub fn new(paths: Vec<PathBuf>) -> Self {
-        Self {
-            paths,
-            ..Default::default()
-        }
-    }
-
-    fn archive(&self, index: usize) -> Option<Arc<Mutex<Archive>>> {
-        let mut archives = self.archives.lock().ok()?;
-        if let Some(a) = archives.get(&index) {
-            return Some(a.clone());
-        }
-        let path = self.paths.get(index)?;
-        let file = File::open(path).ok()?;
-        let archive = zip::ZipArchive::new(BufReader::new(file)).ok()?;
-        let a = Arc::new(Mutex::new(archive));
-        archives.insert(index, a.clone());
-        Some(a)
-    }
-
-    /// Reads an entry from library `index`.
-    pub fn read(&self, index: usize, entry: &str) -> Option<Vec<u8>> {
-        let archive = self.archive(index)?;
-        let mut archive = archive.lock().ok()?;
-        let mut file = archive.by_name(entry.trim_start_matches('/')).ok()?;
-        let declared = file.size();
-        msh_format::limits::read_entry(&mut file, declared).ok()
-    }
-
-    /// Finds an entry in any library (first match wins).
-    pub fn find(&self, entry: &str) -> Option<Vec<u8>> {
-        let index = self.entry_index.get_or_init(|| self.build_index());
-        let lib = *index.get(entry.trim_start_matches('/'))?;
-        self.read(lib, entry)
-    }
-
-    fn build_index(&self) -> HashMap<String, usize> {
-        let mut map = HashMap::new();
-        for i in (0..self.paths.len()).rev() {
-            if let Some(archive) = self.archive(i)
-                && let Ok(archive) = archive.lock()
-            {
-                for name in archive.file_names().flatten() {
-                    map.insert(name.into_owned(), i);
-                }
-            }
-        }
-        map
-    }
-}
 
 /// Handles a request of the `msh` URI scheme.
 pub fn handle<R: Runtime>(app: &AppHandle<R>, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let path = percent_decode(request.uri().path());
     let mut parts = path.trim_start_matches('/').splitn(3, '/');
     let (kind, id, entry) = (parts.next(), parts.next(), parts.next());
-    let state = app.state::<AppState>();
+    let state = app.state::<Arc<Host>>();
 
     let data = match (kind, id.and_then(|i| i.parse::<usize>().ok()), entry) {
         (Some("doc"), Some(doc_id), Some(entry)) => state

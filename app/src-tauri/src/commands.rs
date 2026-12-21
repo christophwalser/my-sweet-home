@@ -4,13 +4,14 @@
 //! `msh-core` registry — the same commands the CLI and the MCP server use.
 
 use crate::autosave::{self, RecoveryInfo};
-use crate::state::{self, AppState, HOME_CHANGED_EVENT, HomeView};
 use msh_catalog::{Catalog, CatalogKind, open_library};
 use msh_core::catalog_settings::{CatalogSettings, ItemKind};
+use msh_host::{HOME_CHANGED_EVENT, HomeView, Host};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, State, WebviewWindow};
 
 type CmdResult<T> = Result<T, String>;
@@ -27,7 +28,7 @@ pub fn app_info() -> msh_core::AppInfo {
 /// File the window should open when it starts: the one passed on the command line
 /// (`msh-app.exe house.sh3d`) for the first window, the chosen one for new windows.
 #[tauri::command]
-pub fn startup_file(window: WebviewWindow, state: State<'_, AppState>) -> Option<String> {
+pub fn startup_file(window: WebviewWindow, state: State<'_, Arc<Host>>) -> Option<String> {
     if let Some(path) = state.take_pending_open(window.label()) {
         return Some(path.display().to_string());
     }
@@ -47,23 +48,23 @@ pub fn file_argument(args: impl IntoIterator<Item = String>) -> Option<PathBuf> 
 
 /// The home of the window, if any (used when the frontend starts or reloads).
 #[tauri::command]
-pub fn current_home(window: WebviewWindow, state: State<'_, AppState>) -> Option<HomeView> {
+pub fn current_home(window: WebviewWindow, state: State<'_, Arc<Host>>) -> Option<HomeView> {
     state.current(Some(window.label()))
 }
 
 /// Opens a `.sh3d` file or a standalone `Home.xml` in the window.
 #[tauri::command]
 pub async fn open_home(path: String, window: WebviewWindow, app: AppHandle) -> CmdResult<HomeView> {
-    let a = app.clone();
+    let host = app_state(&app).inner().clone();
+    let a = host.clone();
     let label = window.label().to_owned();
     let l = label.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        state::execute(&a, Some(&l), "home_open", json!({ "path": path }))
+        a.execute(Some(&l), "home_open", json!({ "path": path }))
     })
     .await
     .map_err(err)??;
-    app_state(&app)
-        .current(Some(&label))
+    host.current(Some(&label))
         .ok_or_else(|| "no home open".into())
 }
 
@@ -73,21 +74,20 @@ pub async fn execute(
     command: String,
     params: Value,
     window: WebviewWindow,
-    app: AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> CmdResult<Value> {
+    let host = host.inner().clone();
     let label = window.label().to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
-        state::execute(&app, Some(&label), &command, params)
-    })
-    .await
-    .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || host.execute(Some(&label), &command, params))
+        .await
+        .map_err(err)?
 }
 
 /// File a performance run writes its report to, if the app was started for one
 /// (environment variable MSH_PERF_OUT, see scripts/perf.ps1).
 #[tauri::command]
 pub fn perf_out() -> Option<String> {
-    state::perf_on()
+    msh_host::perf_on()
         .then(|| std::env::var("MSH_PERF_OUT").ok())
         .flatten()
 }
@@ -95,7 +95,7 @@ pub fn perf_out() -> Option<String> {
 /// Timings of the core for the commands run since the last call (performance run).
 #[tauri::command]
 pub fn perf_backend() -> Vec<Value> {
-    state::take_perf()
+    msh_host::take_perf()
 }
 
 /// Writes the report of a performance run (also while it runs) and ends the app when done.
@@ -146,7 +146,7 @@ pub fn open_window(
 
 /// Recovered home the window should open when it starts, if any.
 #[tauri::command]
-pub fn startup_recovery(window: WebviewWindow, state: State<'_, AppState>) -> Option<String> {
+pub fn startup_recovery(window: WebviewWindow, state: State<'_, Arc<Host>>) -> Option<String> {
     state.take_pending_recovery(window.label())
 }
 
@@ -169,8 +169,9 @@ pub async fn recovery_open(
     let doc = tauri::async_runtime::spawn_blocking(move || autosave::open(&a, &k))
         .await
         .map_err(err)??;
-    let view = app_state(&app).install_doc(&label, doc, Some(key));
-    let _ = state::emit_home(&app, &label, HOME_CHANGED_EVENT, view.clone());
+    let host = app_state(&app);
+    let view = host.install_doc(&label, doc, Some(key));
+    let _ = host.send_home(&label, HOME_CHANGED_EVENT, &view);
     Ok(view)
 }
 
@@ -312,7 +313,7 @@ pub fn capture_result(
     request_id: u64,
     data: Option<String>,
     error: Option<String>,
-    state: State<'_, AppState>,
+    state: State<'_, Arc<Host>>,
 ) {
     let result = match (data, error) {
         (Some(d), _) => Ok(d),
@@ -321,9 +322,9 @@ pub fn capture_result(
     state.finish_capture(request_id, result);
 }
 
-fn app_state(app: &AppHandle) -> tauri::State<'_, AppState> {
+fn app_state(app: &AppHandle) -> tauri::State<'_, Arc<Host>> {
     use tauri::Manager;
-    app.state::<AppState>()
+    app.state::<Arc<Host>>()
 }
 
 #[derive(Serialize)]
@@ -387,7 +388,7 @@ pub struct StagedModel {
 
 /// Collects a 3D model with its files for the furniture import preview.
 #[tauri::command]
-pub async fn model_stage(path: PathBuf, state: State<'_, AppState>) -> CmdResult<StagedModel> {
+pub async fn model_stage(path: PathBuf, state: State<'_, Arc<Host>>) -> CmdResult<StagedModel> {
     let package = tauri::async_runtime::spawn_blocking(move || {
         msh_core::model_package::collect(&path).map_err(|e| e.to_string())
     })
@@ -443,7 +444,7 @@ fn open_library_cached(path: &Path, lang: &str) -> Result<Vec<Catalog>, msh_cata
 
 /// Loads all furniture and texture catalogs found on this machine.
 #[tauri::command]
-pub async fn catalog_load(lang: String, state: State<'_, AppState>) -> CmdResult<CatalogDto> {
+pub async fn catalog_load(lang: String, state: State<'_, Arc<Host>>) -> CmdResult<CatalogDto> {
     let store = state.libraries();
     tauri::async_runtime::spawn_blocking(move || {
         let mut dto = CatalogDto {

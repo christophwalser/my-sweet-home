@@ -5,10 +5,11 @@
 //! `<key>.json` (name and path of the home). Saving or closing a home removes its copy.
 //! Copies left after a crash are offered for recovery when the app starts again.
 
-use crate::state::AppState;
 use msh_core::Document;
+use msh_host::Host;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, Runtime};
@@ -63,7 +64,7 @@ pub fn save_all<R: Runtime>(app: &AppHandle<R>) {
     let Some(dir) = recovery_dir(app) else {
         return;
     };
-    let state = app.state::<AppState>();
+    let state = app.state::<Arc<Host>>();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
@@ -114,7 +115,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<RecoveryInfo> {
         return Vec::new();
     };
     let open: Vec<String> = app
-        .state::<AppState>()
+        .state::<Arc<Host>>()
         .with_docs(|docs| docs.values().map(|d| d.recovery_key.clone()).collect())
         .unwrap_or_default();
     let Ok(entries) = std::fs::read_dir(&dir) else {

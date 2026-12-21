@@ -3,10 +3,11 @@
 //! Protocol and pipe name are defined in the `msh-ipc` crate. Commands go to the home of
 //! the window focused last; requests to render go to that window (and its 3D window).
 
-use crate::state::{self, AppState};
+use msh_host::{Host, home_label};
 use msh_ipc::{PIPE_NAME, Request, Response};
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -162,11 +163,9 @@ async fn dispatch(app: &AppHandle, req: Request) -> Response {
             {
                 obj.insert("top_views".into(), views);
             }
-            let a = app.clone();
-            match tauri::async_runtime::spawn_blocking(move || {
-                state::execute(&a, None, &command, params)
-            })
-            .await
+            let host = app.state::<Arc<Host>>().inner().clone();
+            match tauri::async_runtime::spawn_blocking(move || host.execute(None, &command, params))
+                .await
             {
                 Ok(Ok(v)) => Response::ok(id, v),
                 Ok(Err(e)) => Response::err(id, e),
@@ -199,7 +198,7 @@ async fn dispatch(app: &AppHandle, req: Request) -> Response {
             Err(e) => Response::err(id, e),
         },
         "status" => {
-            let state = app.state::<AppState>();
+            let state = app.state::<Arc<Host>>();
             let current = state.current(None);
             Response::ok(
                 id,
@@ -219,7 +218,7 @@ async fn dispatch(app: &AppHandle, req: Request) -> Response {
 
 /// Asks the frontend to render a photo and waits for it (written to `path` if given).
 async fn render_photo(app: &AppHandle, params: &Value) -> Result<Value, String> {
-    let state = app.state::<AppState>();
+    let state = app.state::<Arc<Host>>();
     let label = state.focused();
     if state.current(Some(&label)).is_none() {
         return Err("no home is open in the app".into());
@@ -240,11 +239,10 @@ async fn render_photo(app: &AppHandle, params: &Value) -> Result<Value, String> 
         None => None,
     };
     let (request_id, rx) = state.new_capture();
-    state::emit_home(
-        app,
+    state.send_home(
         &label,
         RENDER_PHOTO_EVENT,
-        PhotoRequest {
+        &PhotoRequest {
             request_id,
             width: size("width", 1600),
             height: size("height", 1200),
@@ -262,7 +260,7 @@ async fn render_photo(app: &AppHandle, params: &Value) -> Result<Value, String> 
 /// Asks the frontend to render a video along the camera path of the home and waits
 /// until it is written to `path`.
 async fn render_video(app: &AppHandle, params: &Value) -> Result<Value, String> {
-    let state = app.state::<AppState>();
+    let state = app.state::<Arc<Host>>();
     let label = state.focused();
     let Some(current) = state.current(Some(&label)) else {
         return Err("no home is open in the app".into());
@@ -285,11 +283,10 @@ async fn render_video(app: &AppHandle, params: &Value) -> Result<Value, String> 
         .to_string();
     let size = |key: &str| params[key].as_u64().map(|v| v.clamp(16, 3840) as u32);
     let (request_id, rx) = state.new_capture();
-    state::emit_home(
-        app,
+    state.send_home(
         &label,
         RENDER_VIDEO_EVENT,
-        VideoRequest {
+        &VideoRequest {
             request_id,
             width: size("width"),
             height: size("height"),
@@ -307,8 +304,8 @@ async fn render_video(app: &AppHandle, params: &Value) -> Result<Value, String> 
 
 /// Asks the main window for the views of the furniture from above.
 async fn top_views(app: &AppHandle, window: Option<&str>) -> Result<Value, String> {
-    let state = app.state::<AppState>();
-    let label = window.map_or_else(|| state.focused(), state::home_label);
+    let state = app.state::<Arc<Host>>();
+    let label = window.map_or_else(|| state.focused(), home_label);
     if state.current(Some(&label)).is_none() {
         return Err("no home is open in the app".into());
     }
@@ -343,17 +340,16 @@ pub async fn export_obj(
     if !matches!(unit.as_str(), "cm" | "mm" | "m" | "in") {
         return Err(format!("unknown unit '{unit}' (cm, mm, m or in)"));
     }
-    let state = app.state::<AppState>();
-    let label = window.map_or_else(|| state.focused(), state::home_label);
+    let state = app.state::<Arc<Host>>();
+    let label = window.map_or_else(|| state.focused(), home_label);
     if state.current(Some(&label)).is_none() {
         return Err("no home is open in the app".into());
     }
     let (request_id, rx) = state.new_capture();
-    state::emit_home(
-        app,
+    state.send_home(
         &label,
         EXPORT_OBJ_EVENT,
-        ExportRequest {
+        &ExportRequest {
             request_id,
             path: path.display().to_string(),
             format: if glb { "glb" } else { "obj" }.into(),
@@ -373,18 +369,13 @@ pub async fn capture_3d(
     window: Option<&str>,
     mode: Option<String>,
 ) -> Result<Value, String> {
-    let state = app.state::<AppState>();
-    let label = window.map_or_else(|| state.focused(), state::home_label);
+    let state = app.state::<Arc<Host>>();
+    let label = window.map_or_else(|| state.focused(), home_label);
     if state.current(Some(&label)).is_none() {
         return Err("no home is open in the app".into());
     }
     let (request_id, rx) = state.new_capture();
-    state::emit_home(
-        app,
-        &label,
-        CAPTURE_EVENT,
-        CaptureRequest { request_id, mode },
-    )?;
+    state.send_home(&label, CAPTURE_EVENT, &CaptureRequest { request_id, mode })?;
     let data_url = tokio::time::timeout(CAPTURE_TIMEOUT, rx)
         .await
         .map_err(|_| "the app did not deliver the 3D image in time".to_string())?

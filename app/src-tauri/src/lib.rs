@@ -2,12 +2,15 @@ mod autosave;
 mod commands;
 mod pipe;
 mod resources;
-mod state;
+mod windows;
 
-use state::AppState;
+use msh_host::{Host, VIEW3D_PREFIX};
+use std::sync::Arc;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let windows = windows::TauriWindows::default();
+    let host = Host::new(windows.clone());
     tauri::Builder::default()
         // A second start (e.g. a double click on a .sh3d file) opens its file in a new
         // window of the running app, which owns the pipe for the CLI and the MCP server
@@ -20,7 +23,7 @@ pub fn run() {
                     }
                 }
                 None => {
-                    let label = app.state::<AppState>().focused();
+                    let label = app.state::<Arc<Host>>().focused();
                     if let Some(w) = app.get_webview_window(&label) {
                         let _ = w.unminimize();
                         let _ = w.set_focus();
@@ -31,7 +34,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // Size, position and maximized state of the windows are remembered
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .manage(AppState::default())
+        .manage(host)
         .register_asynchronous_uri_scheme_protocol("msh", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             std::thread::spawn(move || {
@@ -41,33 +44,31 @@ pub fn run() {
         .on_window_event(|window, event| {
             use tauri::Manager;
             let app = window.app_handle();
-            let state = app.state::<AppState>();
+            let state = app.state::<Arc<Host>>();
             let label = window.label();
             match event {
                 // The CLI and the MCP server control the home of the window focused last
                 tauri::WindowEvent::Focused(true) => state.set_focused(label),
-                tauri::WindowEvent::Destroyed if !label.starts_with(state::VIEW3D_PREFIX) => {
+                tauri::WindowEvent::Destroyed if !label.starts_with(VIEW3D_PREFIX) => {
                     // A closed home is gone: its recovery copy and its 3D window too
                     if let Some(key) = state.close_doc(label) {
                         autosave::remove_recovery(app, &key);
                     }
-                    if let Some(w) =
-                        app.get_webview_window(&format!("{}{label}", state::VIEW3D_PREFIX))
-                    {
+                    if let Some(w) = app.get_webview_window(&format!("{}{label}", VIEW3D_PREFIX)) {
                         let _ = w.close();
                     }
                     // The app ends with its last home window
                     let homes_left = app
                         .webview_windows()
                         .keys()
-                        .any(|l| l != label && !l.starts_with(state::VIEW3D_PREFIX));
+                        .any(|l| l != label && !l.starts_with(VIEW3D_PREFIX));
                     if !homes_left {
                         app.exit(0);
                     } else if state.focused() == label
                         && let Some(next) = app
                             .webview_windows()
                             .keys()
-                            .find(|l| *l != label && !l.starts_with(state::VIEW3D_PREFIX))
+                            .find(|l| *l != label && !l.starts_with(VIEW3D_PREFIX))
                     {
                         state.set_focused(next);
                     }
@@ -75,7 +76,8 @@ pub fn run() {
                 _ => {}
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
+            windows.set_app(app.handle().clone());
             pipe::start(app.handle().clone());
             autosave::start(app.handle().clone());
             Ok(())
