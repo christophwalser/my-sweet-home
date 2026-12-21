@@ -28,6 +28,10 @@ a CLI (`msh`) and an MCP server. Architecture and roadmap: `docs/ARCHITECTURE.md
 Key rule: every user-facing action is implemented as a command in `msh-core`, so that UI,
 CLI and MCP all get it from the same registry.
 
+The desktop app is a thin shell around `msh-host` (open homes, recovery, resources, live
+requests): new backend code goes there, with tests in `crates/msh-host/tests/`; only native
+windows, dialogs and the pipe belong into `app/src-tauri`.
+
 New or changed commands get tests in `crates/msh-core/tests/cmd_<module>.rs` (helpers in
 `tests/common/mod.rs`); new pure frontend logic gets a `*.test.ts` next to it.
 
@@ -36,6 +40,7 @@ New or changed commands get tests in `crates/msh-core/tests/cmd_<module>.rs` (he
 ```powershell
 .\scripts\check.ps1          # rustfmt, clippy (-D warnings), Rust tests, Biome, tsc, Vitest, i18n, compat-check
 cd app; pnpm test            # frontend unit tests (Vitest, src/**/*.test.ts)
+.\scripts\check-linux.ps1    # clippy and tests of everything but the app on Linux (needs Docker)
 .\scripts\compat-check.ps1   # verify written files with the original Sweet Home 3D reader
 .\scripts\mcp-smoke.ps1      # scripted MCP session, result verified with the SH3D reader
 .\scripts\live-demo.ps1      # live control of the running app (start target\debug\msh-app.exe first)

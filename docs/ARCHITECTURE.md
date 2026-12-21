@@ -37,7 +37,7 @@ Store libraries (`…\WindowsApps\eTeks.SweetHome3D_7.9.27.0_x86__…\Sweet Home
 | D1 | Technology | Rewrite: **Rust core + Tauri 2 + TypeScript/React + three.js (WebGPU, WebGL2 fallback)** |
 | D2 | AI control | **MCP server** (no built-in chat) + **CLI** |
 | D3 | Distribution | Open source on GitHub (decided 2026-11-11). Libraries are **never embedded in the repository or the release artifacts**; they are loaded from configurable folders, imported or downloaded through the online catalog. |
-| D4 | Platform | **Windows 11** only (WebView2 is preinstalled) |
+| D4 | Platform | The desktop app runs on **Windows 11** only (WebView2 is preinstalled); core, CLI and the coming server also on Linux (x86-64) |
 | D5 | Code license | Porting algorithms from the Java code (wall geometry, format details) creates a derivative work of Sweet Home 3D (GPL v2 or later). My Sweet Home is licensed **GPL-3.0-or-later** (decided 2026-11-11): dependencies licensed only under Apache-2.0 are compatible with GPL v3 but not with GPL v2. See `LICENSE` and `NOTICE.md`. |
 | D6 | Language | Chat with the user in German; code, comments, docs, commits and UI strings in English (see `CLAUDE.md`). |
 
@@ -52,6 +52,7 @@ Store libraries (`…\WindowsApps\eTeks.SweetHome3D_7.9.27.0_x86__…\Sweet Home
 │   └─ Photo rendering (GPU path tracer, replaces SunFlow/YafaRay)    │
 │                   ▲ Tauri IPC (invoke/events)                        │
 │  Rust backend ────┴────────────────────────────────────────────────  │
+│   ├─ msh-host      open homes and their windows, recovery (no Tauri) │
 │   ├─ msh-core      document, selection, undo/redo, command registry  │
 │   ├─ msh-model     Home, Level, Wall, Room, Piece, Polyline, …       │
 │   ├─ msh-geometry  wall joins, arcs, room areas, snapping            │
@@ -76,10 +77,25 @@ Every action (draw a wall, place furniture, add a level …) is **a command** in
 
 Everything the UI can do, the AI and the CLI can do as well. There is no second implementation that could drift apart.
 
+### 4.1a Programs with open homes (`msh-host`)
+
+`msh-host` keeps the open homes for a program that shows them: which window shows which home,
+running commands and telling the windows what changed, the shared clipboard, recovery copies,
+models and textures, the catalog, and requests only a window can answer (images of the 3D
+view). It does not know Tauri: windows are reached through the trait `Windows`, whose events are
+JSON text. The desktop app implements it with its WebView windows and adds what belongs to a
+desktop program (native windows, dialogs, the `msh` URL scheme, the named pipe). A server
+with browsers as windows comes next (`docs/superpowers/specs/2026-12-20-online-version-design.md`).
+
+All folders that depend on the operating system come from `msh_catalog::folders`.
+`MSH_DATA_DIR` puts them into one folder: `libraries/`, `settings/catalog.json`, `recovery/`.
+What the WebView and Tauri keep themselves is not affected: preferences, layout and the list of
+recent homes (browser storage) and window positions stay in the profile of the user.
+
 ### 4.2 Operating modes of CLI and MCP
 
 - **Headless:** works directly on a `.sh3d` file, without a window. Good for batch jobs, tests and AI generation.
-- **Live:** connects to the running app through the named pipe. Changes appear immediately in the window and are part of the undo history.
+- **Live** (Windows): connects to the running app through the named pipe. Changes appear immediately in the window and are part of the undo history.
 
 Examples:
 ```
@@ -113,7 +129,8 @@ MCP tools (excerpt): `home_open`, `home_save`, `home_describe` (structured summa
 - Configurable library folders. An **import wizard** automatically finds:
   - `C:\Program Files\Sweet Home 3D\lib\Furniture.jar` and `Textures.jar` (default catalog, JAR = ZIP, same properties format),
   - the resources folder of the Store app,
-  - `%APPDATA%\eTeks\Sweet Home 3D\furniture|textures` (libraries imported by the user).
+  - `%APPDATA%\eTeks\Sweet Home 3D\furniture|textures` (libraries imported by the user; on
+    Linux `~/.eteks/sweethome3d/…`, see `msh_catalog::folders`).
 - Libraries are copied into our own library folder and indexed in SQLite (FTS5): name, category, tags, dimensions, license/creator. They are not bundled with the application (see D3).
 - License and creator of every item are shown. This matters for CC-BY.
 
@@ -711,13 +728,13 @@ furniture is read by its home reader.
 - One window per home, like Sweet Home 3D: the backend keeps a document per window label
   ("main", "home-2", ...); Tauri commands act on the home of the calling window (a separate
   3D window "view3d-<home window>" on its home). Events go to the home window and its 3D
-  window only (`emit_home`); the frontend listens per window. "New" and "Open…" (Ctrl+N,
+  window only (`Host::send_home`); the frontend listens per window. "New" and "Open…" (Ctrl+N,
   Ctrl+O) use the current window while it is untouched, otherwise a new window
   (`new_window`). The clipboard is shared, so elements can be copied between homes.
 - The CLI and the MCP server control the home of the window focused last.
 - Window titles show the home's name and * for unsaved changes. Closing a window with
   unsaved changes asks Save / Don't save / Cancel; the app ends with its last home window.
-- Autosave and recovery (`app/src-tauri/src/autosave.rs`): every 5 minutes a copy of each
+- Autosave and recovery (`crates/msh-host/src/recovery.rs`): every 5 minutes a copy of each
   home changed since its last save or autosave goes to `%APPDATA%\ch.mysweethome.app\
   recovery` (`<key>.sh3d` and `<key>.json`); saving or closing a home removes it. After a
   crash the first window offers the copies (Open / Discard / Later); a recovered home keeps
@@ -1962,10 +1979,10 @@ my-sweet-home/
 ├─ CLAUDE.md                   # rules for AI agents (language policy, commands)
 ├─ crates/
 │  ├─ msh-model/  msh-geometry/  msh-format/  msh-catalog/
-│  ├─ msh-core/   msh-export/    msh-ipc/
+│  ├─ msh-core/   msh-export/    msh-ipc/      msh-host/
 │  └─ msh-cli/                 # binary "msh" (CLI + "msh mcp")
 ├─ app/
-│  ├─ src-tauri/               # Tauri backend (uses the crates)
+│  ├─ src-tauri/               # Tauri backend: windows, dialogs, named pipe around msh-host
 │  └─ src/                     # React/TS frontend (ui/, plan2d/, view3d/, catalog/, panels/)
 ├─ tools/compat/               # Java test program using the original SH3D reader
 ├─ tests/corpus/               # test files (only own/free files in the repository)

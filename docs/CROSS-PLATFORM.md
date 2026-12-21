@@ -1,7 +1,10 @@
 # My Sweet Home on macOS and Linux – analysis
 
-Status: analysis only, no port planned (2026-11-09). Decision D4 in `docs/ARCHITECTURE.md`
-("Windows 11 only") stays in force until the user decides otherwise.
+Status: analysis of 2026-11-09; no port of the desktop app is planned (decision D4 in
+`docs/ARCHITECTURE.md`). Since 2026-12-21 everything except the desktop app (`msh-app`) builds,
+passes its tests and runs on Linux x86-64: `scripts/check-linux.ps1`, job `rust-linux` in the
+CI. This settled the points marked **done** in sections 1 and 10; the rest of the text
+describes the state of the analysis.
 
 Line references (`path:line`) were taken from the working tree on 2026-11-09 while the P12f
 installer work was in progress (it changes `app/src-tauri/src/lib.rs`, `commands.rs`,
@@ -46,12 +49,20 @@ registry crates, `\\` paths, `.exe`, `powershell`, named pipes, fonts and dialog
 
 ### 1.1 Blocking (does not compile on macOS/Linux)
 
+Only the desktop app is affected: the requests are answered in `msh-host`, the pipe around it
+is still Windows only.
+
 | Where | What | Port |
 |---|---|---|
 | `app/src-tauri/src/pipe.rs:13` | `use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions}` – module only exists on Windows | Unix domain socket server (`tokio::net::UnixListener`) behind `cfg(unix)`; the protocol (newline-delimited JSON) is transport-agnostic, so `handle_client` (`pipe.rs:111`) can be made generic over `AsyncRead + AsyncWrite` |
 | `app/src-tauri/src/pipe.rs:92-109` | `first_pipe_instance(true)`, `reject_remote_clients(true)` | Unix: socket file with mode `0600` in a per-user directory (`$XDG_RUNTIME_DIR/my-sweet-home.sock` on Linux, `$TMPDIR` / `~/Library/Caches/…` on macOS); stale socket file must be removed on start (check with a connect first, which also replaces `first_pipe_instance`) |
 
 ### 1.2 Compiles, but wrong or missing behaviour
+
+**Done** (2026-12-21): the lines about `msh-ipc` (clients say that live control needs the
+Windows app), `msh-catalog`, `catalog_settings.rs` and `feed.rs`. All folders come from
+`crates/msh-catalog/src/folders.rs`; macOS uses the Linux folders there, which is not right yet.
+Open: the lines about `app/`.
 
 | Where | Assumption | Effect on macOS/Linux |
 |---|---|---|
@@ -72,6 +83,9 @@ registry crates, `\\` paths, `.exe`, `powershell`, named pipes, fonts and dialog
 | `app/src-tauri/tauri.conf.json` (`bundle.targets`) | `["msi", "nsis"]` | Must become per-platform (`"all"` or a platform-specific config file `tauri.macos.conf.json` / `tauri.linux.conf.json`, which Tauri 2 merges automatically). Icons already include `icon.icns` |
 
 ### 1.3 Fonts
+
+**Done** (2026-12-21) for the exports: `crates/msh-export/src/fonts.rs` picks an installed font
+and reports an error if there is none.
 
 | Where | What | Risk |
 |---|---|---|
@@ -401,21 +415,21 @@ Totals (rough): portable code (1–5, 13) **~8–11 d**; Linux on top (6 partly,
 These changes are small, safe on Windows and could be done in the current Windows-only phase
 (coordinate with P12f, which touches library discovery and bundling):
 
-1. **IPC transport behind a tiny abstraction** in `msh-ipc` (`connect()` / `serve()` with
+1. (Partly done: `msh-ipc` compiles everywhere, no socket yet.) **IPC transport behind a tiny abstraction** in `msh-ipc` (`connect()` / `serve()` with
    `cfg(windows)` named pipe and `cfg(unix)` Unix socket). Even implementing only the
    Windows branch now, moving `tokio::net::windows` out of `app/src-tauri/src/pipe.rs` behind
    `cfg(windows)` removes the only compile blocker.
-2. **One `locations` module** for all OS-dependent folders: SH3D user folder, SH3D
+2. **Done.** **One `locations` module** for all OS-dependent folders: SH3D user folder, SH3D
    installation jars, Store package, our own data dir. Replace the direct
    `env::var_os("APPDATA")` calls in `crates/msh-catalog/src/lib.rs:400,450`,
    `crates/msh-core/src/catalog_settings.rs:53` and the `%APPDATA%` error text in
    `crates/msh-catalog/src/user_library.rs:53`. Gate the PowerShell call with `cfg(windows)`.
    P12f is already changing library discovery – a good moment.
-3. **Use the same data folder rule as Tauri** in `msh-core` (so CLI, MCP and app agree on
+3. **Done.** **Use the same data folder rule as Tauri** in `msh-core` (so CLI, MCP and app agree on
    every OS) instead of a hand-built `%APPDATA%` path.
 4. **Do not hard-code `http://msh.localhost`**: let `app_info` return the resource base URL
    or detect the platform in `app/src/api.ts`.
-5. **Embed or map fonts for exports** (`crates/msh-export`): makes PDFs/PNGs identical on
+5. **Done** (mapped). **Embed or map fonts for exports** (`crates/msh-export`): makes PDFs/PNGs identical on
    every machine, which helps Windows users without Segoe UI fonts too.
 6. **Single-instance plugin + file-open event handling** (`tauri-plugin-single-instance`):
    fixes the Windows case where a second double-click starts a second app that cannot get

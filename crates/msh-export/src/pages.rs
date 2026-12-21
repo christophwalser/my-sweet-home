@@ -817,8 +817,8 @@ pub fn pdf_from_svg_pages(pages: &[String]) -> Result<Vec<u8>, String> {
     use krilla_svg::{SurfaceExt, SvgSettings};
     use resvg::usvg;
 
-    let mut opt = usvg::Options::default();
-    opt.fontdb_mut().load_system_fonts();
+    let svgs: Vec<&str> = pages.iter().map(String::as_str).collect();
+    let opt = crate::fonts::svg_options(&svgs)?;
     let mut document = Document::new();
     for svg in pages {
         let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;

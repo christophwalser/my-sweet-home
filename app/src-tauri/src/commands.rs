@@ -3,14 +3,10 @@
 //! Changes to the home go through `execute`, which runs a command of the
 //! `msh-core` registry — the same commands the CLI and the MCP server use.
 
-use crate::autosave::{self, RecoveryInfo};
-use crate::state::{self, AppState, HOME_CHANGED_EVENT, HomeView};
-use msh_catalog::{Catalog, CatalogKind, open_library};
-use msh_core::catalog_settings::{CatalogSettings, ItemKind};
-use serde::Serialize;
+use msh_host::{CatalogDto, HomeView, Host, RecoveryInfo, StagedModel};
 use serde_json::{Value, json};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tauri::{AppHandle, State, WebviewWindow};
 
 type CmdResult<T> = Result<T, String>;
@@ -27,7 +23,7 @@ pub fn app_info() -> msh_core::AppInfo {
 /// File the window should open when it starts: the one passed on the command line
 /// (`msh-app.exe house.sh3d`) for the first window, the chosen one for new windows.
 #[tauri::command]
-pub fn startup_file(window: WebviewWindow, state: State<'_, AppState>) -> Option<String> {
+pub fn startup_file(window: WebviewWindow, state: State<'_, Arc<Host>>) -> Option<String> {
     if let Some(path) = state.take_pending_open(window.label()) {
         return Some(path.display().to_string());
     }
@@ -47,23 +43,23 @@ pub fn file_argument(args: impl IntoIterator<Item = String>) -> Option<PathBuf> 
 
 /// The home of the window, if any (used when the frontend starts or reloads).
 #[tauri::command]
-pub fn current_home(window: WebviewWindow, state: State<'_, AppState>) -> Option<HomeView> {
+pub fn current_home(window: WebviewWindow, state: State<'_, Arc<Host>>) -> Option<HomeView> {
     state.current(Some(window.label()))
 }
 
 /// Opens a `.sh3d` file or a standalone `Home.xml` in the window.
 #[tauri::command]
 pub async fn open_home(path: String, window: WebviewWindow, app: AppHandle) -> CmdResult<HomeView> {
-    let a = app.clone();
+    let host = app_state(&app).inner().clone();
+    let a = host.clone();
     let label = window.label().to_owned();
     let l = label.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        state::execute(&a, Some(&l), "home_open", json!({ "path": path }))
+        a.execute(Some(&l), "home_open", json!({ "path": path }))
     })
     .await
     .map_err(err)??;
-    app_state(&app)
-        .current(Some(&label))
+    host.current(Some(&label))
         .ok_or_else(|| "no home open".into())
 }
 
@@ -73,21 +69,20 @@ pub async fn execute(
     command: String,
     params: Value,
     window: WebviewWindow,
-    app: AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> CmdResult<Value> {
+    let host = host.inner().clone();
     let label = window.label().to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
-        state::execute(&app, Some(&label), &command, params)
-    })
-    .await
-    .map_err(err)?
+    tauri::async_runtime::spawn_blocking(move || host.execute(Some(&label), &command, params))
+        .await
+        .map_err(err)?
 }
 
 /// File a performance run writes its report to, if the app was started for one
 /// (environment variable MSH_PERF_OUT, see scripts/perf.ps1).
 #[tauri::command]
 pub fn perf_out() -> Option<String> {
-    state::perf_on()
+    msh_host::perf_on()
         .then(|| std::env::var("MSH_PERF_OUT").ok())
         .flatten()
 }
@@ -95,7 +90,7 @@ pub fn perf_out() -> Option<String> {
 /// Timings of the core for the commands run since the last call (performance run).
 #[tauri::command]
 pub fn perf_backend() -> Vec<Value> {
-    state::take_perf()
+    msh_host::take_perf()
 }
 
 /// Writes the report of a performance run (also while it runs) and ends the app when done.
@@ -146,14 +141,14 @@ pub fn open_window(
 
 /// Recovered home the window should open when it starts, if any.
 #[tauri::command]
-pub fn startup_recovery(window: WebviewWindow, state: State<'_, AppState>) -> Option<String> {
+pub fn startup_recovery(window: WebviewWindow, state: State<'_, Arc<Host>>) -> Option<String> {
     state.take_pending_recovery(window.label())
 }
 
 /// Unsaved homes left by an earlier session (after a crash).
 #[tauri::command]
-pub fn recovery_list(app: AppHandle) -> Vec<RecoveryInfo> {
-    autosave::list(&app)
+pub fn recovery_list(host: State<'_, Arc<Host>>) -> Vec<RecoveryInfo> {
+    host.recovery_list()
 }
 
 /// Opens a recovered home in the window.
@@ -161,25 +156,19 @@ pub fn recovery_list(app: AppHandle) -> Vec<RecoveryInfo> {
 pub async fn recovery_open(
     key: String,
     window: WebviewWindow,
-    app: AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> CmdResult<HomeView> {
+    let host = host.inner().clone();
     let label = window.label().to_owned();
-    let a = app.clone();
-    let k = key.clone();
-    let doc = tauri::async_runtime::spawn_blocking(move || autosave::open(&a, &k))
+    tauri::async_runtime::spawn_blocking(move || host.recovery_open(&label, &key))
         .await
-        .map_err(err)??;
-    let view = app_state(&app).install_doc(&label, doc, Some(key));
-    let _ = state::emit_home(&app, &label, HOME_CHANGED_EVENT, view.clone());
-    Ok(view)
+        .map_err(err)?
 }
 
 /// Deletes recovered homes the user does not want back.
 #[tauri::command]
-pub fn recovery_discard(keys: Vec<String>, app: AppHandle) {
-    for key in keys {
-        autosave::remove_recovery(&app, &key);
-    }
+pub fn recovery_discard(keys: Vec<String>, host: State<'_, Arc<Host>>) -> CmdResult<()> {
+    keys.iter().try_for_each(|key| host.recovery_discard(key))
 }
 
 /// Writes the files of an OBJ export: the OBJ at `path`, the MTL and the texture
@@ -274,9 +263,9 @@ pub fn save_file(request: tauri::ipc::Request<'_>) -> Result<(), String> {
 #[tauri::command]
 pub async fn capture_3d_image(
     window: WebviewWindow,
-    app: tauri::AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> Result<String, String> {
-    let image = crate::pipe::capture_3d(&app, Some(window.label()), None).await?;
+    let image = host.capture_3d(Some(window.label()), None).await?;
     image["image_base64"]
         .as_str()
         .map(str::to_owned)
@@ -290,9 +279,10 @@ pub async fn export_obj(
     path: String,
     unit: Option<String>,
     window: WebviewWindow,
-    app: tauri::AppHandle,
+    host: State<'_, Arc<Host>>,
 ) -> Result<serde_json::Value, String> {
-    crate::pipe::export_obj(&app, Some(window.label()), Some(&path), unit.as_deref()).await
+    host.export_obj(Some(window.label()), Some(&path), unit.as_deref())
+        .await
 }
 
 /// Writes a binary file given as base64 (e.g. a glTF export). Returns the written path.
@@ -312,7 +302,7 @@ pub fn capture_result(
     request_id: u64,
     data: Option<String>,
     error: Option<String>,
-    state: State<'_, AppState>,
+    state: State<'_, Arc<Host>>,
 ) {
     let result = match (data, error) {
         (Some(d), _) => Ok(d),
@@ -321,212 +311,31 @@ pub fn capture_result(
     state.finish_capture(request_id, result);
 }
 
-fn app_state(app: &AppHandle) -> tauri::State<'_, AppState> {
+fn app_state(app: &AppHandle) -> tauri::State<'_, Arc<Host>> {
     use tauri::Manager;
-    app.state::<AppState>()
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryDto {
-    pub index: usize,
-    pub path: PathBuf,
-    pub name: Option<String>,
-    pub kind: CatalogKind,
-    pub license: Option<String>,
-    /// Not shown in the catalog (the library editor still lists it)
-    pub hidden: bool,
-    /// Its items can be changed (libraries in the user's library folders)
-    pub editable: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CatalogItemDto {
-    pub library: usize,
-    /// Index of the item in its library (for the library_* commands)
-    pub index: u32,
-    pub kind: CatalogKind,
-    pub id: Option<String>,
-    pub name: String,
-    pub category: String,
-    pub creator: Option<String>,
-    pub license: Option<String>,
-    pub tags: Vec<String>,
-    /// Entry of the icon (furniture) or image (texture) inside the library
-    pub icon: Option<String>,
-    pub model: Option<String>,
-    pub width: f32,
-    pub depth: f32,
-    pub height: f32,
-    pub door_or_window: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CatalogDto {
-    pub libraries: Vec<LibraryDto>,
-    pub items: Vec<CatalogItemDto>,
-    pub errors: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StagedModel {
-    pub id: u32,
-    /// Main model file, served at msh://stage/{id}/{main}
-    pub main: String,
-    /// Size along x, y (up) and z in cm, if it could be computed (OBJ, glTF)
-    pub size_cm: Option<[f32; 3]>,
-    /// Center of the model's box in cm from the zero point of its file (with `size_cm`)
-    pub center_cm: Option<[f64; 3]>,
-    /// Centimeters per unit of the file that the size and the center assume
-    pub unit_cm: f32,
-    pub files: Vec<String>,
+    app.state::<Arc<Host>>()
 }
 
 /// Collects a 3D model with its files for the furniture import preview.
 #[tauri::command]
-pub async fn model_stage(path: PathBuf, state: State<'_, AppState>) -> CmdResult<StagedModel> {
-    let package = tauri::async_runtime::spawn_blocking(move || {
-        msh_core::model_package::collect(&path).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    let main = package.main.clone();
-    let size_cm = package.size_cm;
-    let center_cm = package.center_cm;
-    let unit_cm = package.unit_cm;
-    let files = package.files.iter().map(|(n, _)| n.clone()).collect();
-    let id = state.stage_model(package);
-    Ok(StagedModel {
-        id,
-        main,
-        size_cm,
-        center_cm,
-        unit_cm,
-        files,
-    })
-}
-
-/// Parsed libraries by path and language, with the file's size and time when it was read.
-type LibraryCache = HashMap<(PathBuf, String), (u64, Option<std::time::SystemTime>, Vec<Catalog>)>;
-
-/// Reads a library, or takes it from the cache if the file did not change since: after an
-/// edit in the library editor only the changed library is read again.
-fn open_library_cached(path: &Path, lang: &str) -> Result<Vec<Catalog>, msh_catalog::CatalogError> {
-    static CACHE: std::sync::Mutex<Option<LibraryCache>> = std::sync::Mutex::new(None);
-    let meta = std::fs::metadata(path).ok();
-    let stamp = (
-        meta.as_ref().map_or(0, std::fs::Metadata::len),
-        meta.and_then(|m| m.modified().ok()),
-    );
-    let key = (path.to_owned(), lang.to_owned());
-    if let Some((len, time, catalogs)) = CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(HashMap::new)
-        .get(&key)
-        && (*len, *time) == stamp
-        && stamp.1.is_some()
-    {
-        return Ok(catalogs.clone());
-    }
-    let catalogs = open_library(path, Some(lang))?;
-    CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(HashMap::new)
-        .insert(key, (stamp.0, stamp.1, catalogs.clone()));
-    Ok(catalogs)
+pub async fn model_stage(path: PathBuf, host: State<'_, Arc<Host>>) -> CmdResult<StagedModel> {
+    let host = host.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || host.stage(&path))
+        .await
+        .map_err(err)?
 }
 
 /// Loads all furniture and texture catalogs found on this machine.
 #[tauri::command]
-pub async fn catalog_load(lang: String, state: State<'_, AppState>) -> CmdResult<CatalogDto> {
-    let store = state.libraries();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut dto = CatalogDto {
-            libraries: Vec::new(),
-            items: Vec::new(),
-            errors: Vec::new(),
-        };
-        // Hidden libraries are left out; categories chosen by the user replace the library's own
-        let settings = CatalogSettings::load();
-        for (index, path) in store.paths.iter().enumerate() {
-            let hidden = settings.is_hidden(path);
-            let editable = msh_catalog::library_edit::is_editable(path);
-            let catalogs = match open_library_cached(path, &lang) {
-                Ok(c) => c,
-                Err(e) => {
-                    dto.errors.push(e.to_string());
-                    continue;
-                }
-            };
-            for c in catalogs {
-                // Empty libraries are listed too: the editor shows new ones
-                let _ = (c.furniture.is_empty(), c.textures.is_empty());
-                dto.libraries.push(LibraryDto {
-                    index,
-                    path: path.clone(),
-                    name: c.name.clone(),
-                    kind: c.kind,
-                    license: c.license.clone(),
-                    hidden,
-                    editable,
-                });
-                dto.items.extend(c.furniture.into_iter().map(|f| {
-                    CatalogItemDto {
-                        library: index,
-                        index: f.index,
-                        kind: CatalogKind::Furniture,
-                        category: settings
-                            .category(ItemKind::Furniture, f.id.as_deref())
-                            .map_or(f.category, str::to_owned),
-                        id: f.id,
-                        name: f.name,
-                        creator: f.creator,
-                        license: f.license.or_else(|| c.license.clone()),
-                        tags: f.tags,
-                        icon: f.icon,
-                        model: f.model,
-                        width: f.width,
-                        depth: f.depth,
-                        height: f.height,
-                        door_or_window: f.door_or_window,
-                    }
-                }));
-                dto.items.extend(c.textures.into_iter().map(|t| {
-                    CatalogItemDto {
-                        library: index,
-                        index: t.index,
-                        kind: CatalogKind::Textures,
-                        category: settings
-                            .category(ItemKind::Textures, t.id.as_deref())
-                            .map_or(t.category, str::to_owned),
-                        id: t.id,
-                        name: t.name,
-                        creator: t.creator,
-                        license: c.license.clone(),
-                        tags: Vec::new(),
-                        icon: Some(t.image),
-                        model: None,
-                        width: t.width,
-                        depth: 0.0,
-                        height: t.height,
-                        door_or_window: false,
-                    }
-                }));
-            }
-        }
-        dto
-    })
-    .await
-    .map_err(err)
+pub async fn catalog_load(lang: String, host: State<'_, Arc<Host>>) -> CmdResult<CatalogDto> {
+    let host = host.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || host.catalog(&lang))
+        .await
+        .map_err(err)
 }
 
 /// Sets the autosave interval (preference of the user) in seconds; 0 turns autosave off.
 #[tauri::command]
-pub fn set_autosave_interval(seconds: u64) {
-    crate::autosave::set_interval(seconds);
+pub fn set_autosave_interval(seconds: u64, host: State<'_, Arc<Host>>) {
+    host.set_autosave_interval(seconds);
 }

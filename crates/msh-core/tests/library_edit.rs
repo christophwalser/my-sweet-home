@@ -8,8 +8,8 @@ fn run(r: &Registry, doc: &mut Document, name: &str, params: Value) -> Value {
         .unwrap_or_else(|e| panic!("{name} failed: {e}"))
 }
 
-/// The commands work on the user's library folder (from APPDATA): the test runs itself again
-/// as a child process with APPDATA pointing at a temporary folder.
+/// The commands work on the user's library folder: the test runs itself again as a child
+/// process with MSH_DATA_DIR pointing at a temporary folder.
 #[test]
 fn libraries_are_created_edited_and_undone() {
     if std::env::var_os("MSH_LIBTEST_CHILD").is_none() {
@@ -22,8 +22,8 @@ fn libraries_are_created_edited_and_undone() {
                 "--nocapture",
             ])
             .env("MSH_LIBTEST_CHILD", "1")
-            .env("APPDATA", &root)
-            .env("MSH_CATALOG_SETTINGS", root.join("catalog.json"))
+            .env("MSH_DATA_DIR", &root)
+            .env_remove("MSH_CATALOG_SETTINGS")
             .status()
             .unwrap();
         std::fs::remove_dir_all(&root).ok();
@@ -33,7 +33,7 @@ fn libraries_are_created_edited_and_undone() {
         );
         return;
     }
-    let root = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap());
+    let root = std::path::PathBuf::from(std::env::var_os("MSH_DATA_DIR").unwrap());
     let r = Registry::standard();
     let mut doc = Document::default();
 

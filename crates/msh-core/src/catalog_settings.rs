@@ -3,8 +3,9 @@
 //!
 //! They are kept apart from the library files, so libraries of the Sweet Home 3D installation
 //! (read-only) can be changed as well and Sweet Home 3D's own files stay untouched. Stored in
-//! `%APPDATA%\ch.mysweethome.app\catalog.json` (`MSH_CATALOG_SETTINGS` overrides the path).
+//! `catalog.json` in the folder of `msh_catalog::folders`.
 
+use msh_catalog::folders::path_key;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -34,14 +35,14 @@ pub struct CatalogSettings {
     #[serde(default)]
     pub categories: BTreeMap<String, String>,
     /// Categories the user created in a library before any item was moved there, by the
-    /// library path in lower case
+    /// key of the library path (`path_key`)
     #[serde(default)]
     pub library_categories: BTreeMap<String, Vec<String>>,
 }
 
-/// Paths are compared without case, like Windows does.
+/// Whether two paths name the same file (without case on Windows).
 fn same_path(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    path_key(a) == path_key(b)
 }
 
 fn key(kind: ItemKind, id: &str) -> String {
@@ -51,15 +52,7 @@ fn key(kind: ItemKind, id: &str) -> String {
 impl CatalogSettings {
     /// File the settings are stored in.
     pub fn path() -> Option<PathBuf> {
-        if let Some(p) = std::env::var_os("MSH_CATALOG_SETTINGS") {
-            return Some(PathBuf::from(p));
-        }
-        let appdata = std::env::var_os("APPDATA")?;
-        Some(
-            PathBuf::from(appdata)
-                .join("ch.mysweethome.app")
-                .join("catalog.json"),
-        )
+        msh_catalog::folders::catalog_settings_file()
     }
 
     /// The stored settings; defaults when there are none or the file cannot be read.
@@ -93,7 +86,7 @@ impl CatalogSettings {
     /// Categories created in a library that may not have items yet.
     pub fn library_categories(&self, library: &Path) -> Vec<String> {
         self.library_categories
-            .get(&library.to_string_lossy().to_lowercase())
+            .get(&path_key(library))
             .cloned()
             .unwrap_or_default()
     }
@@ -102,7 +95,7 @@ impl CatalogSettings {
     pub fn add_library_category(&mut self, library: &Path, name: &str) -> bool {
         let list = self
             .library_categories
-            .entry(library.to_string_lossy().to_lowercase())
+            .entry(path_key(library))
             .or_default();
         if list.iter().any(|c| c.eq_ignore_ascii_case(name)) {
             return false;
@@ -145,9 +138,24 @@ mod tests {
         s.set_category(ItemKind::Furniture, "eTeks#bed", Some(""));
         assert!(s.categories.is_empty());
 
-        s.set_hidden(Path::new(r"C:\Lib\A.sh3f"), true);
-        assert!(s.is_hidden(Path::new(r"c:\lib\a.SH3F")));
-        s.set_hidden(Path::new(r"c:\lib\a.sh3f"), false);
+        s.set_hidden(Path::new("/Lib/A.sh3f"), true);
+        assert!(s.is_hidden(Path::new("/Lib/A.sh3f")));
+        s.set_hidden(Path::new("/Lib/A.sh3f"), false);
         assert!(s.hidden_libraries.is_empty());
+    }
+
+    /// Two files on Linux, the same one on Windows.
+    #[test]
+    fn libraries_that_differ_in_case() {
+        let (upper, lower) = (Path::new("/lib/Chairs.sh3f"), Path::new("/lib/chairs.sh3f"));
+        let mut s = CatalogSettings::default();
+        s.set_hidden(upper, true);
+        assert!(s.is_hidden(upper));
+        assert_eq!(s.is_hidden(lower), cfg!(windows));
+        assert!(s.add_library_category(upper, "Office"));
+        assert_eq!(
+            s.library_categories(lower).len(),
+            usize::from(cfg!(windows))
+        );
     }
 }

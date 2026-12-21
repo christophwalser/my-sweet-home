@@ -6,6 +6,7 @@
 //! numbered: `name#1`, `model#1`, `width#1`, …. Translations live in
 //! `…_de.properties` etc. and override individual keys.
 
+pub mod folders;
 pub mod library_edit;
 pub mod properties;
 pub mod user_library;
@@ -371,7 +372,8 @@ fn texture_item(index: u32, m: &mut BTreeMap<String, String>) -> Result<TextureI
     })
 }
 
-/// Resources folder of the Microsoft Store version of Sweet Home 3D, if installed.
+/// Resources folder of the Microsoft Store version of Sweet Home 3D, if installed (only on
+/// Windows).
 ///
 /// The install location of Store apps can only be determined through package
 /// management, so this asks PowerShell (`Get-AppxPackage`), once per process: the
@@ -381,7 +383,15 @@ pub fn store_resources_dir() -> Option<PathBuf> {
     DIR.get_or_init(query_store_resources_dir).clone()
 }
 
+#[cfg(not(windows))]
 fn query_store_resources_dir() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(windows)]
+fn query_store_resources_dir() -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let mut cmd = std::process::Command::new("powershell");
     cmd.args([
         "-NoProfile",
@@ -390,12 +400,7 @@ fn query_store_resources_dir() -> Option<PathBuf> {
         "(Get-AppxPackage -Name eTeks.SweetHome3D | Select-Object -First 1).InstallLocation",
     ]);
     // The app has no console, so Windows would open a console window for PowerShell
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    cmd.creation_flags(CREATE_NO_WINDOW);
     let out = cmd.output().ok()?;
     let loc = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     if loc.is_empty() {
@@ -405,12 +410,9 @@ fn query_store_resources_dir() -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
-/// Folder of the user's libraries of a kind, shared with Sweet Home 3D
-/// (`%APPDATA%\eTeks\Sweet Home 3D\furniture` or `\textures`).
+/// Folder of the user's libraries of a kind, shared with Sweet Home 3D (see [`folders`]).
 pub fn user_library_dir(kind: CatalogKind) -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA")?;
-    let base = PathBuf::from(appdata).join("eTeks").join("Sweet Home 3D");
-    Some(base.join(match kind {
+    Some(folders::libraries_dir()?.join(match kind {
         CatalogKind::Furniture => "furniture",
         CatalogKind::Textures => "textures",
     }))
@@ -449,7 +451,7 @@ pub fn bundled_catalog_dir() -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
-/// Known library locations on this machine (Windows only).
+/// Known library locations on this machine.
 ///
 /// The bundled default catalog comes first; a Sweet Home 3D installation only adds the
 /// default catalog files the bundle does not have, so no item appears twice.
@@ -474,11 +476,8 @@ pub fn find_libraries(extra_dirs: &[PathBuf]) -> Vec<PathBuf> {
             found.push(p);
         }
     }
-    if let Some(appdata) = std::env::var_os("APPDATA") {
-        let user = PathBuf::from(appdata).join("eTeks").join("Sweet Home 3D");
-        dirs.push(user.join("furniture"));
-        dirs.push(user.join("textures"));
-    }
+    dirs.extend(user_library_dir(CatalogKind::Furniture));
+    dirs.extend(user_library_dir(CatalogKind::Textures));
     dirs.extend(extra_dirs.iter().cloned());
 
     for dir in dirs {

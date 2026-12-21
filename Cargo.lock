@@ -2510,14 +2510,10 @@ name = "msh-app"
 version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
- "msh-catalog",
  "msh-core",
- "msh-format",
- "msh-geometry",
+ "msh-host",
  "msh-ipc",
- "msh-model",
  "percent-encoding",
- "serde",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -2525,8 +2521,6 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "tokio",
- "uuid",
- "zip",
 ]
 
 [[package]]
@@ -2615,6 +2609,23 @@ dependencies = [
  "msh-model",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "msh-host"
+version = "0.2.0"
+dependencies = [
+ "msh-catalog",
+ "msh-core",
+ "msh-format",
+ "msh-ipc",
+ "msh-model",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+ "zip",
 ]
 
 [[package]]

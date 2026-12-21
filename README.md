@@ -34,7 +34,8 @@ project**; see [NOTICE.md](NOTICE.md).
 
 The installer adds the app, the CLI `msh` (on the `PATH`) and the `.sh3d` file association.
 Requirements: Windows 11, 64-bit (Windows 10 is expected to work but is not tested; WebView2
-is installed automatically if missing). macOS and Linux are not supported yet.
+is installed automatically if missing). The app does not run on macOS and
+Linux yet; on Linux the CLI can be built from the sources.
 
 **Furniture and textures:** no libraries are bundled. My Sweet Home finds the libraries of an
 installed Sweet Home 3D (including the Microsoft Store version) automatically. Without it, use
@@ -272,6 +273,7 @@ claude mcp add my-sweet-home-live -- msh mcp --live
 | `tests/corpus` | Test files (example projects; personal files in `private/`) |
 | `docs/` | Architecture and decisions |
 | `crates/msh-ipc` | Live connection protocol and named pipe client |
+| `crates/msh-host` | Open homes and their windows, recovery, resources (without Tauri) |
 
 ## Contributing
 

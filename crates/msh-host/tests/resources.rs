@@ -1,0 +1,241 @@
+//! Models and textures for the windows, and the catalog they choose from.
+
+mod common;
+
+use common::{host, isolated, run};
+use msh_core::Document;
+use msh_format::ContentEntry;
+use msh_host::Host;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// Opens a home with the given files in `main` and returns its ID.
+fn open_with(host: &Host, files: &[(&str, &[u8])]) -> u32 {
+    let mut doc = Document::default();
+    doc.file.contents = files
+        .iter()
+        .map(|(name, data)| ContentEntry {
+            name: (*name).into(),
+            data: data.to_vec(),
+        })
+        .collect();
+    host.install_doc("main", doc, None).id
+}
+
+/// Writes a flat square as OBJ model.
+fn write_model(dir: &Path) -> PathBuf {
+    let path = dir.join("box.obj");
+    std::fs::write(
+        &path,
+        "v 0 0 0\nv 40 0 0\nv 40 40 0\nv 0 40 20\nf 1 2 3\nf 1 3 4\n",
+    )
+    .unwrap();
+    path
+}
+
+/// Creates a furniture library of the user with one piece and returns its path.
+fn library(host: &Host, root: &Path, name: &str, piece: &str) -> PathBuf {
+    let created = run(
+        host,
+        None,
+        "library_create",
+        json!({ "kind": "furniture", "name": name }),
+    );
+    let path = PathBuf::from(created["path"].as_str().unwrap());
+    run(
+        host,
+        None,
+        "furniture_import",
+        json!({ "model_path": write_model(root), "name": piece, "library": path }),
+    );
+    path
+}
+
+/// The catalog, reduced to the library at `path`: libraries installed on the computer are
+/// listed as well.
+fn catalog(host: &Host, path: &Path) -> Value {
+    let mut all = serde_json::to_value(host.catalog("en")).unwrap();
+    let mut keep = |list: &str, field: &str, wanted: &Value| {
+        all[list]
+            .as_array_mut()
+            .unwrap()
+            .retain(|e| &e[field] == wanted);
+        all[list][0].clone()
+    };
+    let index = keep("libraries", "path", &json!(path))["index"].clone();
+    keep("items", "library", &index);
+    all
+}
+
+#[test]
+fn names_with_spaces_and_umlauts_are_found() {
+    let (host, _) = host();
+    let id = open_with(&host, &[("2/grüner Stuhl.obj", b"v 0 0 0")]);
+    let r = host
+        .resource(&format!("/doc/{id}/2/gr%C3%BCner%20Stuhl.obj"))
+        .unwrap();
+    assert_eq!(r.data, b"v 0 0 0");
+    assert_eq!(r.content_type, "text/plain");
+}
+
+#[test]
+fn files_without_a_known_ending_are_told_by_their_content() {
+    let (host, _) = host();
+    let id = open_with(&host, &[("0", &PNG), ("1", b"something")]);
+    let kind = |entry: &str| {
+        host.resource(&format!("/doc/{id}/{entry}"))
+            .unwrap()
+            .content_type
+    };
+    assert_eq!(kind("0"), "image/png");
+    assert_eq!(kind("1"), "application/octet-stream");
+}
+
+#[test]
+fn missing_entries_come_from_the_libraries() {
+    let Some(root) = isolated("missing_entries_come_from_the_libraries") else {
+        return;
+    };
+    let (host, _) = host();
+    let path = library(&host, &root, "Shop", "Shelf");
+    let id = open_with(&host, &[]);
+    let catalog = catalog(&host, &path);
+    let model = catalog["items"][0]["model"].as_str().unwrap();
+    let from_doc = host.resource(&format!("/doc/{id}/{model}")).unwrap();
+    let from_lib = host
+        .resource(&format!(
+            "/lib/{}/{model}",
+            catalog["libraries"][0]["index"]
+        ))
+        .unwrap();
+    assert!(!from_lib.data.is_empty());
+    assert_eq!(from_doc.data, from_lib.data);
+}
+
+/// Resources of a home can change while it is edited, library files do not.
+#[test]
+fn resources_of_a_home_are_not_cached() {
+    let Some(root) = isolated("resources_of_a_home_are_not_cached") else {
+        return;
+    };
+    let (host, _) = host();
+    let staged = host.stage(&write_model(&root)).unwrap();
+    let id = open_with(&host, &[("0", &PNG)]);
+    let cache = |path: String| host.resource(&path).unwrap().cache_control;
+    assert_eq!(cache(format!("/doc/{id}/0")), "no-cache");
+    assert_eq!(
+        cache(format!("/stage/{}/{}", staged.id, staged.main)),
+        "max-age=3600"
+    );
+}
+
+#[test]
+fn unknown_addresses_give_nothing() {
+    let Some(_root) = isolated("unknown_addresses_give_nothing") else {
+        return;
+    };
+    let (host, _) = host();
+    let id = open_with(&host, &[("0", &PNG)]);
+    for path in [
+        String::new(),
+        "/".into(),
+        "/doc".into(),
+        format!("/doc/{id}"),
+        format!("/doc/{id}/1"),
+        format!("/doc/{}/0", id + 1),
+        // The same number in 32 bits
+        format!("/doc/{}/0", u64::from(id) + (1 << 32)),
+        "/doc/x/0".into(),
+        "/doc/-1/0".into(),
+        format!("/other/{id}/0"),
+        "/lib/99/icon.png".into(),
+        "/lib/0/no-such-model.obj".into(),
+        "/stage/1/model.obj".into(),
+        format!("/doc/{id}/%"),
+        format!("/doc/{id}/%zz"),
+        format!("/doc/{id}/%€"),
+        format!("/doc/{id}/../0"),
+    ] {
+        assert!(host.resource(&path).is_none(), "{path}");
+    }
+}
+
+#[test]
+fn hidden_libraries_are_marked_and_chosen_categories_used() {
+    let Some(root) = isolated("hidden_libraries_are_marked_and_chosen_categories_used") else {
+        return;
+    };
+    let (host, _) = host();
+    let path = library(&host, &root, "Shop", "Shelf");
+    let before = catalog(&host, &path);
+    assert_eq!(before["errors"], json!([]));
+    assert_eq!(before["libraries"][0]["hidden"], false);
+    assert_eq!(before["libraries"][0]["editable"], true);
+    let item = &before["items"][0];
+    assert_eq!(item["name"], "Shelf");
+    run(
+        &host,
+        None,
+        "catalog_set_category",
+        json!({ "catalog_id": item["id"], "category": "Storage" }),
+    );
+    run(
+        &host,
+        None,
+        "library_set_visible",
+        json!({ "path": path, "visible": false }),
+    );
+    let after = catalog(&host, &path);
+    assert_eq!(after["libraries"][0]["hidden"], true);
+    assert_eq!(after["items"][0]["category"], "Storage");
+}
+
+/// The frontend reads these fields (`app/src/api.ts`).
+#[test]
+fn the_catalog_keeps_its_fields() {
+    let Some(root) = isolated("the_catalog_keeps_its_fields") else {
+        return;
+    };
+    let (host, _) = host();
+    let path = library(&host, &root, "Shop", "Shelf");
+    let keys = |v: &Value| -> Vec<String> {
+        let mut keys: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
+        keys.sort_unstable();
+        keys
+    };
+    let catalog = catalog(&host, &path);
+    assert_eq!(keys(&catalog), ["errors", "items", "libraries"]);
+    assert_eq!(
+        keys(&catalog["libraries"][0]),
+        [
+            "editable", "hidden", "index", "kind", "license", "name", "path"
+        ]
+    );
+    assert_eq!(
+        keys(&catalog["items"][0]),
+        [
+            "category",
+            "creator",
+            "depth",
+            "doorOrWindow",
+            "height",
+            "icon",
+            "id",
+            "index",
+            "kind",
+            "library",
+            "license",
+            "model",
+            "name",
+            "tags",
+            "width",
+        ]
+    );
+    let staged = serde_json::to_value(host.stage(&write_model(&root)).unwrap()).unwrap();
+    assert_eq!(
+        keys(&staged),
+        ["centerCm", "files", "id", "main", "sizeCm", "unitCm"]
+    );
+}

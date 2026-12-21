@@ -393,6 +393,23 @@ mod tests {
             resolve(&web, "/files/b.jpg").unwrap(),
             Location::Web(url::Url::parse("https://cat.example.com/files/b.jpg").unwrap())
         );
+    }
+
+    #[test]
+    fn local_feeds_resolve_next_to_the_feed() {
+        let dir = std::env::temp_dir().join("msh-feed-resolve");
+        let feed = Location::File(dir.join("catalog.json"));
+        assert_eq!(
+            resolve(&feed, "models/a.zip").unwrap(),
+            Location::File(dir.join("models/a.zip"))
+        );
+        assert!(resolve(&feed, "../secret.txt").is_err());
+    }
+
+    /// File shares exist only on Windows.
+    #[cfg(windows)]
+    #[test]
+    fn file_shares_are_resolved() {
         let share = location(r"\\server\catalog\catalog.json").unwrap();
         assert_eq!(
             resolve(&share, "models/a.zip").unwrap(),
