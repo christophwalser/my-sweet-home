@@ -2,7 +2,9 @@
 # (`cargo deny check licenses sources`). Security advisories are checked with cargo-audit.
 
 [graph]
-targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+# The desktop app is built for Windows only. CI checks the rest of the workspace for Linux too
+# (`cargo deny --exclude msh-app --target x86_64-unknown-linux-gnu check licenses sources`).
+targets = ["x86_64-pc-windows-msvc"]
 all-features = false
 
 [licenses]
