@@ -15,6 +15,7 @@
 mod csv;
 mod dimension;
 mod dxf;
+mod fonts;
 mod pages;
 mod plan;
 
@@ -33,8 +34,7 @@ pub use plan::{PlanDrawing, PlanOptions, draw_plan, format_length, plan_images, 
 /// Rasterizes an SVG to PNG with the given pixel width (height keeps the aspect ratio).
 pub fn svg_to_png(svg: &str, width_px: u32) -> Result<Vec<u8>, String> {
     use resvg::{tiny_skia, usvg};
-    let mut opt = usvg::Options::default();
-    opt.fontdb_mut().load_system_fonts();
+    let opt = fonts::svg_options(&[svg])?;
     let tree = usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())?;
     let size = tree.size();
     let scale = width_px as f32 / size.width();
@@ -129,6 +129,17 @@ mod tests {
         let stone = r##"{"mode":"stone","height":2,"color":"#806040"}"##;
         let svg = plan_svg(&wall_with(None, Some(stone)), &PlanOptions::default());
         assert!(svg.contains(r##"fill="#806040""##), "{svg}");
+    }
+
+    #[test]
+    fn texts_are_drawn_in_pictures() {
+        let png = |text: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50" font-family="Segoe UI, Arial, sans-serif"><text x="10" y="30" font-size="20">{text}</text></svg>"#
+            );
+            svg_to_png(&svg, 200).unwrap()
+        };
+        assert!(png("Room") != png(""), "the text is missing");
     }
 
     #[test]
