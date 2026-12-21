@@ -25,6 +25,8 @@ All notable changes to this project are documented in this file. The format foll
   finds it.
 - Exports to PNG and PDF use another font when neither Segoe UI nor Arial is installed, instead of
   leaving out all texts.
+- Closing a home ends the photos, videos and 3D exports the CLI or an AI agent waits for, instead of
+  leaving them waiting for up to 12 hours.
 
 ## [0.2.0] - 2026-11-25
 

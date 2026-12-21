@@ -6,7 +6,8 @@
 //! | Settings, recovery copies | `%APPDATA%\ch.mysweethome.app` | `~/.local/share/ch.mysweethome.app` (`$XDG_DATA_HOME`) | `settings`, `recovery` |
 //! | Libraries, shared with Sweet Home 3D | `%APPDATA%\eTeks\Sweet Home 3D` | `~/.eteks/sweethome3d` | `libraries` |
 //!
-//! `MSH_DATA_DIR` puts everything below one folder, for a server and for tests.
+//! `MSH_DATA_DIR` puts these below one folder, for a server and for tests. The browser storage
+//! and the window positions of the desktop app stay in the profile of the user.
 //! `MSH_CATALOG_SETTINGS` names the file with the catalog settings alone.
 
 use std::ffi::OsString;

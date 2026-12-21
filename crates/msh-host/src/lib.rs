@@ -53,7 +53,12 @@ pub fn home_label(window_label: &str) -> String {
         .to_owned()
 }
 
-type CaptureSender = oneshot::Sender<Result<String, String>>;
+/// A request that waits for the answer of a window.
+struct Capture {
+    /// Window of the home it was sent to
+    window: String,
+    answer: oneshot::Sender<Result<String, String>>,
+}
 
 /// The open homes and everything their windows share.
 pub struct Host {
@@ -73,7 +78,7 @@ pub struct Host {
     next_id: AtomicU32,
     libraries: Mutex<Option<Arc<LibraryStore>>>,
     /// Requests that wait for the answer of a window (see `requests`)
-    captures: Mutex<HashMap<u64, CaptureSender>>,
+    captures: Mutex<HashMap<u64, Capture>>,
     /// Models collected for the furniture import preview, served under /stage/{id}/
     stages: Mutex<HashMap<u32, msh_core::model_package::ModelPackage>>,
     next_capture: AtomicU64,
@@ -158,10 +163,14 @@ impl Host {
         self.docs.lock().ok()?.get(&label).map(HomeView::of)
     }
 
-    /// Removes the home of a closed window and its recovery copy.
+    /// Removes the home of a closed window and its recovery copy, and ends the requests that
+    /// wait for this window.
     pub fn close_doc(&self, label: &str) {
         if let Some(closed) = self.docs.lock().ok().and_then(|mut d| d.remove(label)) {
             recovery::remove(&closed.recovery_key);
+        }
+        if let Ok(mut captures) = self.captures.lock() {
+            captures.retain(|_, c| c.window != label);
         }
     }
 

@@ -1,7 +1,7 @@
 //! Requests only a window can answer: images of the 3D view, photos, videos and 3D exports. The
 //! window gets an event with a `requestId` and answers through [`Host::finish_capture`].
 
-use crate::{Host, home_label};
+use crate::{Capture, Host, home_label};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -161,14 +161,19 @@ impl Host {
     ) -> Result<String, String> {
         let request_id = self.next_capture.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
-        self.captures
-            .lock()
-            .map_err(|e| e.to_string())?
-            .insert(request_id, answer);
+        self.captures.lock().map_err(|e| e.to_string())?.insert(
+            request_id,
+            Capture {
+                window: label.to_owned(),
+                answer,
+            },
+        );
         let _waiting = Waiting {
             host: self,
             id: request_id,
         };
+        // Closed since the caller looked: `close_doc` did not know this request yet
+        self.window_with_home(Some(label))?;
         let json = serde_json::to_string(&Asked {
             request_id,
             details,
@@ -189,7 +194,7 @@ impl Host {
     /// Returns whether somebody was still waiting for it.
     pub fn finish_capture(&self, id: u64, result: Result<String, String>) -> bool {
         let waiting = self.captures.lock().ok().and_then(|mut c| c.remove(&id));
-        waiting.is_some_and(|w| w.send(result).is_ok())
+        waiting.is_some_and(|w| w.answer.send(result).is_ok())
     }
 
     /// A PNG of the 3D view, rendered by the window that shows it.

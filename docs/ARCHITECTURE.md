@@ -88,8 +88,9 @@ desktop program (native windows, dialogs, the `msh` URL scheme, the named pipe).
 with browsers as windows comes next (`docs/superpowers/specs/2026-12-20-online-version-design.md`).
 
 All folders that depend on the operating system come from `msh_catalog::folders`.
-`MSH_DATA_DIR` puts everything into one folder: `libraries/`, `settings/catalog.json`,
-`recovery/`.
+`MSH_DATA_DIR` puts them into one folder: `libraries/`, `settings/catalog.json`, `recovery/`.
+What the WebView and Tauri keep themselves is not affected: preferences, layout and the list of
+recent homes (browser storage) and window positions stay in the profile of the user.
 
 ### 4.2 Operating modes of CLI and MCP
 
@@ -727,7 +728,7 @@ furniture is read by its home reader.
 - One window per home, like Sweet Home 3D: the backend keeps a document per window label
   ("main", "home-2", ...); Tauri commands act on the home of the calling window (a separate
   3D window "view3d-<home window>" on its home). Events go to the home window and its 3D
-  window only (`emit_home`); the frontend listens per window. "New" and "Open…" (Ctrl+N,
+  window only (`Host::send_home`); the frontend listens per window. "New" and "Open…" (Ctrl+N,
   Ctrl+O) use the current window while it is untouched, otherwise a new window
   (`new_window`). The clipboard is shared, so elements can be copied between homes.
 - The CLI and the MCP server control the home of the window focused last.

@@ -2,8 +2,9 @@
 //!
 //! Imported libraries are copied into the user's library folders, those of Sweet Home 3D
 //! (`msh_catalog::folders`), so both applications use them. Removing moves a library to a
-//! `removed` folder next to them (it can be restored by moving it back). Any library can be hidden from the catalog, and items can be
-//! given another category; both are stored in My Sweet Home's catalog settings.
+//! `removed` folder next to them (it can be restored by moving it back). Any library can be
+//! hidden from the catalog, and items can be given another category; both are stored in My
+//! Sweet Home's catalog settings.
 
 use crate::catalog::CatalogIndex;
 use crate::catalog_settings::{CatalogSettings, ItemKind};

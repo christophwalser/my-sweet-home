@@ -120,6 +120,35 @@ async fn a_request_that_was_given_up_is_forgotten() {
     assert!(!host.finish_capture(id(&payload), Ok("data:,AAAA".into())));
 }
 
+/// A photo may take half an hour: closing its home must not leave the caller waiting so long.
+#[tokio::test(start_paused = true)]
+async fn closing_a_home_ends_its_requests_at_once() {
+    let (host, windows) = host_with_home();
+    let before = tokio::time::Instant::now();
+    let h = host.clone();
+    let task = start(async move { h.render_photo(&json!({})).await }).await;
+    let (_, _, payload) = asked(&windows);
+    host.close_doc("main");
+    assert_eq!(task.await.unwrap(), Err("the photo was cancelled".into()));
+    assert_eq!(before.elapsed().as_secs(), 0);
+    // Nobody waits for the answer
+    assert!(!host.finish_capture(id(&payload), Ok("{}".into())));
+}
+
+#[tokio::test(start_paused = true)]
+async fn closing_a_home_leaves_the_requests_of_other_homes() {
+    let (host, windows) = host_with_home();
+    windows.open("home-2");
+    add_wall(&host, Some("home-2"), 0.0);
+    windows.take();
+    let h = host.clone();
+    let task = start(async move { h.capture_3d(Some("main"), None).await }).await;
+    let (_, _, payload) = asked(&windows);
+    host.close_doc("home-2");
+    assert!(host.finish_capture(id(&payload), Ok("data:image/png;base64,AAAA".into())));
+    assert_eq!(task.await.unwrap().unwrap()["image_base64"], "AAAA");
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_unreachable_window_is_an_error_at_once() {
     let (host, windows) = host_with_home();
