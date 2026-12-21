@@ -4,7 +4,8 @@
 mod common;
 
 use common::{
-    isolated_catalog, new_doc, out_dir, png_bytes, run, run_err, snapshot, write_box_obj,
+    isolated_catalog, new_doc, out_dir, png_bytes, run, run_err, snapshot, user_libraries,
+    write_box_obj,
 };
 use msh_core::{Document, Registry};
 use serde_json::{Value, json};
@@ -111,9 +112,7 @@ fn library_import_copies_into_the_user_folder() {
     let file = external_library(&r, &mut doc, &root, "Garden Zq7k.sh3f", "Bench Zq7k");
     assert!(search(&r, &mut doc, "bench zq7k", "furniture").is_empty());
     let result = lib_cmd(&r, &mut doc, "library_import", json!({ "path": file }));
-    let target = root
-        .join("eTeks")
-        .join("Sweet Home 3D")
+    let target = user_libraries(&root)
         .join("furniture")
         .join("Garden Zq7k.sh3f");
     assert_eq!(result["path"], json!(target));
@@ -211,7 +210,7 @@ fn library_import_refuses_invalid_and_empty_libraries() {
     std::fs::rename(created["path"].as_str().unwrap(), &empty).unwrap();
     let err = run_err(&r, &mut doc, "library_import", json!({ "path": empty }));
     assert!(err.contains("no items"), "{err}");
-    let user = root.join("eTeks").join("Sweet Home 3D").join("furniture");
+    let user = user_libraries(&root).join("furniture");
     assert!(!user.join("junk.sh3f").exists());
     assert!(!user.join("Empty.sh3f").exists());
 }
@@ -238,7 +237,7 @@ fn hidden_libraries_leave_the_catalog() {
     assert!(search(&r, &mut doc, "shelf zq7k", "furniture").is_empty());
     assert_eq!(listed(&r, &mut doc, &path).unwrap()["hidden"], json!(true));
     // Stored in the catalog settings
-    assert!(root.join("catalog.json").is_file());
+    assert!(root.join("settings").join("catalog.json").is_file());
     lib_cmd(
         &r,
         &mut doc,
@@ -330,7 +329,7 @@ fn library_remove_moves_the_file_aside() {
         .to_owned();
     let removed = lib_cmd(&r, &mut doc, "library_remove", json!({ "path": path }));
     let moved_to = PathBuf::from(removed["moved_to"].as_str().unwrap());
-    let removed_dir = root.join("eTeks").join("Sweet Home 3D").join("removed");
+    let removed_dir = user_libraries(&root).join("removed");
     assert_eq!(moved_to, removed_dir.join("Old Zq7k.sh3f"));
     assert!(moved_to.is_file());
     assert!(!Path::new(&path).exists());

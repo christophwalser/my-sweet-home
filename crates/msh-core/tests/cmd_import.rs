@@ -5,7 +5,8 @@ mod common;
 
 use base64::Engine;
 use common::{
-    isolated_catalog, new_doc, out_dir, png_bytes, run, run_err, snapshot, write_box_obj,
+    isolated_catalog, new_doc, out_dir, png_bytes, run, run_err, snapshot, user_libraries,
+    write_box_obj,
 };
 use msh_core::{Document, Registry};
 use serde_json::{Value, json};
@@ -279,9 +280,7 @@ fn furniture_import_refuses_unusable_models() {
     );
     assert!(err.contains("invalid icon"), "{err}");
     // Nothing was written to the user's library
-    let default = root
-        .join("eTeks")
-        .join("Sweet Home 3D")
+    let default = user_libraries(&root)
         .join("furniture")
         .join("My furniture.sh3f");
     assert!(!default.exists());
@@ -423,9 +422,7 @@ fn texture_import_refuses_bad_files_and_sizes() {
         let err = run_err(&r, &mut doc, "texture_import", params);
         assert!(err.contains("positive"), "{err}");
     }
-    let default = root
-        .join("eTeks")
-        .join("Sweet Home 3D")
+    let default = user_libraries(&root)
         .join("textures")
         .join("My textures.sh3t");
     assert!(!default.exists());

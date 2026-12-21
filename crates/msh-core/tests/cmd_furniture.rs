@@ -6,7 +6,7 @@ mod common;
 
 use common::{
     check_undo_redo, close, isolated_catalog, new_doc, png_bytes, run, run_err, save_and_reopen,
-    snapshot, write_box_obj,
+    snapshot, user_libraries, write_box_obj,
 };
 use msh_core::{Document, Registry};
 use msh_model::{Color, Furniture, Piece, PieceAttrs, PieceKind};
@@ -172,7 +172,7 @@ fn furniture_add_places_a_lamp_with_a_light_source_material() {
     else {
         return;
     };
-    let dir = root.join("eTeks").join("Sweet Home 3D").join("furniture");
+    let dir = user_libraries(&root).join("furniture");
     std::fs::create_dir_all(&dir).unwrap();
     let obj = write_box_obj(&root, "spot.obj", [7.0, 0.3, 7.0]);
     let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("Spots.sh3f")).unwrap());

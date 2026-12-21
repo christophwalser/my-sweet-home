@@ -57,7 +57,7 @@ pub struct AddedItem {
 /// The user's own library of a kind.
 pub fn default_library_path(kind: CatalogKind) -> Result<PathBuf, CatalogError> {
     let dir = user_library_dir(kind).ok_or_else(|| CatalogError::NoCatalog {
-        path: PathBuf::from("%APPDATA%"),
+        path: PathBuf::from("libraries folder"),
     })?;
     Ok(dir.join(match kind {
         CatalogKind::Furniture => "My furniture.sh3f",

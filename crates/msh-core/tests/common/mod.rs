@@ -76,7 +76,7 @@ pub fn close(a: f32, b: f32) -> bool {
 }
 
 /// Runs the calling test again in a child process of the test binary whose user library
-/// folders (APPDATA), catalog settings and program folders point at a fresh temporary folder,
+/// folders, catalog settings (MSH_DATA_DIR) and program folders point at a fresh temporary folder,
 /// so catalog and library tests neither read nor change the user's libraries. The default
 /// catalog of a Microsoft Store installation of Sweet Home 3D is still found (read-only), so
 /// give imported items distinctive names. Returns `None` in the parent (after the child
@@ -86,7 +86,7 @@ pub fn close(a: f32, b: f32) -> bool {
 pub fn isolated_catalog(test: &str) -> Option<PathBuf> {
     const CHILD: &str = "MSH_TEST_ISOLATED_CHILD";
     if std::env::var_os(CHILD).is_some_and(|t| t == test) {
-        let root = PathBuf::from(std::env::var_os("APPDATA").unwrap());
+        let root = PathBuf::from(std::env::var_os("MSH_DATA_DIR").unwrap());
         // Tells the parent that the test really ran
         std::fs::write(root.join("child-ran"), "").unwrap();
         return Some(root);
@@ -95,8 +95,8 @@ pub fn isolated_catalog(test: &str) -> Option<PathBuf> {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([test, "--exact", "--include-ignored", "--nocapture"])
         .env(CHILD, test)
-        .env("APPDATA", &root)
-        .env("MSH_CATALOG_SETTINGS", root.join("catalog.json"))
+        .env("MSH_DATA_DIR", &root)
+        .env_remove("MSH_CATALOG_SETTINGS")
         .env("MSH_CATALOG_DIR", root.join("no-bundled-catalog"))
         .env("ProgramFiles", &root)
         .env("ProgramFiles(x86)", &root)
@@ -114,6 +114,11 @@ pub fn isolated_catalog(test: &str) -> Option<PathBuf> {
     );
     assert!(ran, "{test} did not run in its child process");
     None
+}
+
+/// The user's libraries (`furniture`, `textures`) below the folder of `isolated_catalog`.
+pub fn user_libraries(root: &std::path::Path) -> PathBuf {
+    root.join("libraries")
 }
 
 /// A PNG of `width` x `height` pixels in one color.
