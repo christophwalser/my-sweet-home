@@ -20,6 +20,7 @@ msh-ipc = { path = "crates/msh-ipc" }
 msh-host = { path = "crates/msh-host" }
 tokio = { version = "1", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
 schemars = "1.2"
+sha2 = "0.11"
 uuid = { version = "1.29", features = ["v4"] }
 resvg = "0.47"
 base64 = "0.23"

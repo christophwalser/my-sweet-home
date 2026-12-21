@@ -2623,6 +2623,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "uuid",
  "zip",

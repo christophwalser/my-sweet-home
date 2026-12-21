@@ -19,6 +19,9 @@ pub struct LibraryDto {
     pub hidden: bool,
     /// Its items can be changed (libraries in the user's library folders)
     pub editable: bool,
+    /// Changes with the file: part of the addresses for browsers (`/lib/{index}-{version}/`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -101,6 +104,11 @@ fn open_library_cached(path: &Path, lang: &str) -> Result<Vec<Catalog>, msh_cata
 impl Host {
     /// All furniture and texture catalogs found on this machine, in a language like `de`.
     pub fn catalog(&self, lang: &str) -> CatalogDto {
+        // On a server, libraries are also copied into the folder by hand while it runs
+        if self.shared && !self.libraries().is_current() {
+            self.reload_libraries();
+            msh_core::catalog::CatalogIndex::reload();
+        }
         let store = self.libraries();
         let mut dto = CatalogDto {
             libraries: Vec::new(),
@@ -130,6 +138,7 @@ impl Host {
                     license: c.license.clone(),
                     hidden,
                     editable,
+                    version: self.shared.then(|| store.version(index)).flatten(),
                 });
                 dto.items.extend(c.furniture.into_iter().map(|f| {
                     CatalogItemDto {

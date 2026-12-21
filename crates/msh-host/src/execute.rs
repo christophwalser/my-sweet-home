@@ -29,6 +29,9 @@ const CHANGES_LIBRARIES: [&str; 18] = [
     "library_redo",
 ];
 
+/// Answer to a command for a home nobody opened.
+pub const NOT_OPEN: &str = "the home is not open";
+
 /// Timings of the commands of a performance run (see `perf_on`).
 static PERF: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
@@ -80,19 +83,45 @@ impl Host {
         name: &str,
         params: Value,
     ) -> Result<Value, String> {
+        let label = window.map_or_else(|| self.focused(), home_label);
+        self.run(&label, true, None, name, params)
+    }
+
+    /// Executes a registry command on an open home shared by browsers. `by`: the browser that
+    /// runs it, named in the update all of them get.
+    pub fn execute_as(
+        &self,
+        home: &str,
+        by: Option<&str>,
+        name: &str,
+        params: Value,
+    ) -> Result<Value, String> {
+        self.run(home, false, by, name, params)
+    }
+
+    fn run(
+        &self,
+        label: &str,
+        create: bool,
+        by: Option<&str>,
+        name: &str,
+        params: Value,
+    ) -> Result<Value, String> {
         let entered = std::time::SystemTime::now();
         let spec = self
             .registry
             .get(name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
-        let label = window.map_or_else(|| self.focused(), home_label);
         let mut obsolete_recovery = None;
         let run_us;
         let view_started;
         let (result, view) = {
             let mut docs = self.docs.lock().map_err(|e| e.to_string())?;
+            if !create && !docs.contains_key(label) {
+                return Err(NOT_OPEN.into());
+            }
             let active = docs
-                .entry(label.clone())
+                .entry(label.to_owned())
                 .or_insert_with(|| ActiveDoc::new(self.new_id(), Document::default()));
             // The clipboard is shared by all homes
             active.doc.clipboard = self.clipboard.lock().ok().and_then(|mut c| c.take());
@@ -128,22 +157,22 @@ impl Host {
                 || spec.modifies
                 || matches!(name, "edit_undo" | "edit_redo" | "home_save");
             view_started = std::time::Instant::now();
-            (result, changed.then(|| active.update()))
+            // The next command may start, but its update waits until this one was sent
+            let update = changed.then(|| (active.update(by), self.sending()));
+            (result, update)
         };
         let view_us = view_started.elapsed().as_micros();
-        if let Some(key) = obsolete_recovery {
-            crate::recovery::remove(&key);
-        }
-        if let Some(view) = view {
+        if let Some((view, sending)) = view {
             let emit_started = std::time::Instant::now();
             // Serialized once for all windows of the home
             let sent = serde_json::to_string(&view)
                 .map_err(|e| e.to_string())
                 .and_then(|json| {
                     let bytes = json.len();
-                    self.send_json(&label, HOME_CHANGED_EVENT, json)?;
+                    self.send_json(label, HOME_CHANGED_EVENT, json)?;
                     Ok(bytes)
                 });
+            drop(sending);
             let emit_us = emit_started.elapsed().as_micros();
             let end_ms = epoch_ms(std::time::SystemTime::now());
             if perf_on()
@@ -161,6 +190,9 @@ impl Host {
                     "bytes": sent.as_ref().ok(),
                 }));
             }
+        }
+        if let Some(key) = obsolete_recovery {
+            self.remove_copy(&key);
         }
         if CHANGES_LIBRARIES.contains(&name) {
             self.reload_libraries();

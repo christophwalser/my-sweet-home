@@ -6,7 +6,11 @@
 //! label of their window ("main", "home-2", ...). A separate 3D window of a home has the
 //! label "view3d-<home window>". The CLI and the MCP server control the home of the window
 //! that was focused last.
+//!
+//! On a server a home belongs to no window (see `shared`): the key of its document stands for
+//! all browsers that show it.
 
+mod addresses;
 mod catalog;
 mod document;
 mod execute;
@@ -14,10 +18,11 @@ mod live;
 mod recovery;
 mod requests;
 mod resources;
+mod shared;
 
 pub use catalog::{CatalogDto, CatalogItemDto, LibraryDto, StagedModel};
 pub use document::{ActiveDoc, HomePatch, HomeUpdate, HomeView};
-pub use execute::{perf_on, take_perf};
+pub use execute::{NOT_OPEN, perf_on, take_perf};
 pub use recovery::RecoveryInfo;
 pub use resources::{LibraryStore, Resource};
 
@@ -25,7 +30,7 @@ use msh_core::{Document, Registry};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::oneshot;
 
 /// Event sent to the windows of a home whenever it changed.
@@ -84,10 +89,26 @@ pub struct Host {
     next_capture: AtomicU64,
     /// Seconds between autosaves (preference of the user, 0: off)
     autosave_seconds: AtomicU64,
+    /// Homes are shared by browsers: resources get addresses that change with their content
+    shared: bool,
+    /// Held while an update is sent, taken before the documents are released: the windows
+    /// get the updates in the order of the changes. `Windows` must not call the host.
+    sending: Mutex<()>,
+    /// Held while recovery copies are written or removed (see `recovery`)
+    copying: Mutex<()>,
 }
 
 impl Host {
     pub fn new(windows: impl Windows) -> Arc<Self> {
+        Self::with(windows, false)
+    }
+
+    /// A host whose homes are shared by browsers (see `shared`).
+    pub fn new_shared(windows: impl Windows) -> Arc<Self> {
+        Self::with(windows, true)
+    }
+
+    fn with(windows: impl Windows, shared: bool) -> Arc<Self> {
         Arc::new(Self {
             windows: Box::new(windows),
             registry: Registry::standard(),
@@ -103,7 +124,14 @@ impl Host {
             stages: Mutex::new(HashMap::new()),
             next_capture: AtomicU64::new(1),
             autosave_seconds: AtomicU64::new(recovery::DEFAULT_INTERVAL),
+            shared,
+            sending: Mutex::new(()),
+            copying: Mutex::new(()),
         })
+    }
+
+    fn sending(&self) -> MutexGuard<'_, ()> {
+        self.sending.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn new_id(&self) -> u32 {
@@ -166,8 +194,9 @@ impl Host {
     /// Removes the home of a closed window and its recovery copy, and ends the requests that
     /// wait for this window.
     pub fn close_doc(&self, label: &str) {
-        if let Some(closed) = self.docs.lock().ok().and_then(|mut d| d.remove(label)) {
-            recovery::remove(&closed.recovery_key);
+        let closed = self.with_docs(|docs| docs.remove(label)).flatten();
+        if let Some(closed) = closed {
+            self.remove_copy(&closed.recovery_key);
         }
         if let Ok(mut captures) = self.captures.lock() {
             captures.retain(|_, c| c.window != label);
@@ -212,6 +241,19 @@ impl Host {
             .contents
             .iter()
             .find(|c| c.name == name)
+            .map(|c| c.data.clone())
+    }
+
+    /// The content of an open home with this address (see `addresses`).
+    pub(crate) fn content_at(&self, address: &str, name: &str) -> Option<Vec<u8>> {
+        let group = addresses::group(name);
+        let docs = self.docs.lock().ok()?;
+        docs.values()
+            .filter(|d| {
+                let addresses = d.addresses.as_ref().and_then(|a| a.0.get(group));
+                addresses.is_some_and(|a| a == address)
+            })
+            .find_map(|d| d.doc.file.contents.iter().find(|c| c.name == name))
             .map(|c| c.data.clone())
     }
 
