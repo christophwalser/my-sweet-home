@@ -2510,12 +2510,9 @@ name = "msh-app"
 version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
- "msh-catalog",
  "msh-core",
- "msh-format",
  "msh-host",
  "msh-ipc",
- "msh-model",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -2623,6 +2620,7 @@ dependencies = [
  "msh-core",
  "msh-format",
  "msh-model",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tokio",

@@ -1,4 +1,3 @@
-mod autosave;
 mod commands;
 mod pipe;
 mod resources;
@@ -11,6 +10,7 @@ use std::sync::Arc;
 pub fn run() {
     let windows = windows::TauriWindows::default();
     let host = Host::new(windows.clone());
+    let autosave = host.clone();
     tauri::Builder::default()
         // A second start (e.g. a double click on a .sh3d file) opens its file in a new
         // window of the running app, which owns the pipe for the CLI and the MCP server
@@ -36,9 +36,10 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(host)
         .register_asynchronous_uri_scheme_protocol("msh", |ctx, request, responder| {
-            let app = ctx.app_handle().clone();
+            use tauri::Manager;
+            let host = ctx.app_handle().state::<Arc<Host>>().inner().clone();
             std::thread::spawn(move || {
-                responder.respond(resources::handle(&app, &request));
+                responder.respond(resources::handle(&host, &request));
             });
         })
         .on_window_event(|window, event| {
@@ -51,9 +52,7 @@ pub fn run() {
                 tauri::WindowEvent::Focused(true) => state.set_focused(label),
                 tauri::WindowEvent::Destroyed if !label.starts_with(VIEW3D_PREFIX) => {
                     // A closed home is gone: its recovery copy and its 3D window too
-                    if let Some(key) = state.close_doc(label) {
-                        autosave::remove_recovery(app, &key);
-                    }
+                    state.close_doc(label);
                     if let Some(w) = app.get_webview_window(&format!("{}{label}", VIEW3D_PREFIX)) {
                         let _ = w.close();
                     }
@@ -79,7 +78,7 @@ pub fn run() {
         .setup(move |app| {
             windows.set_app(app.handle().clone());
             pipe::start(app.handle().clone());
-            autosave::start(app.handle().clone());
+            autosave.start_autosave();
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

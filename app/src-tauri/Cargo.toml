@@ -17,10 +17,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 msh-core.workspace = true
-msh-model.workspace = true
-msh-format.workspace = true
 msh-host.workspace = true
-msh-catalog.workspace = true
 msh-ipc.workspace = true
 tokio.workspace = true
 tauri = { version = "2", features = [] }

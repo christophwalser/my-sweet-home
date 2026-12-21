@@ -7,14 +7,17 @@
 //! label "view3d-<home window>". The CLI and the MCP server control the home of the window
 //! that was focused last.
 
+mod catalog;
 mod document;
 mod execute;
 mod recovery;
 mod resources;
 
+pub use catalog::{CatalogDto, CatalogItemDto, LibraryDto, StagedModel};
 pub use document::{ActiveDoc, HomePatch, HomeUpdate, HomeView};
 pub use execute::{perf_on, take_perf};
-pub use resources::LibraryStore;
+pub use recovery::RecoveryInfo;
+pub use resources::{LibraryStore, Resource};
 
 use msh_core::{Document, Registry};
 use std::collections::HashMap;
@@ -71,6 +74,8 @@ pub struct Host {
     /// Models collected for the furniture import preview, served under /stage/{id}/
     stages: Mutex<HashMap<u32, msh_core::model_package::ModelPackage>>,
     next_capture: AtomicU64,
+    /// Seconds between autosaves (preference of the user, 0: off)
+    autosave_seconds: AtomicU64,
 }
 
 impl Host {
@@ -89,6 +94,7 @@ impl Host {
             captures: Mutex::new(HashMap::new()),
             stages: Mutex::new(HashMap::new()),
             next_capture: AtomicU64::new(1),
+            autosave_seconds: AtomicU64::new(recovery::DEFAULT_INTERVAL),
         })
     }
 
@@ -149,13 +155,18 @@ impl Host {
         self.docs.lock().ok()?.get(&label).map(HomeView::of)
     }
 
-    /// Removes the home of a closed window; returns its recovery key.
-    pub fn close_doc(&self, label: &str) -> Option<String> {
-        self.docs.lock().ok()?.remove(label).map(|d| d.recovery_key)
+    /// Removes the home of a closed window and its recovery copy.
+    pub fn close_doc(&self, label: &str) {
+        if let Some(closed) = self.docs.lock().ok().and_then(|mut d| d.remove(label)) {
+            recovery::remove(&closed.recovery_key);
+        }
     }
 
     /// Runs `f` with the documents (autosave, recovery).
-    pub fn with_docs<T>(&self, f: impl FnOnce(&mut HashMap<String, ActiveDoc>) -> T) -> Option<T> {
+    pub(crate) fn with_docs<T>(
+        &self,
+        f: impl FnOnce(&mut HashMap<String, ActiveDoc>) -> T,
+    ) -> Option<T> {
         self.docs.lock().ok().map(|mut d| f(&mut d))
     }
 
@@ -180,7 +191,7 @@ impl Host {
     }
 
     /// Bytes of a resource inside the home with the given ID.
-    pub fn doc_content(&self, id: u32, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn doc_content(&self, id: u32, name: &str) -> Option<Vec<u8>> {
         let guard = self.docs.lock().ok()?;
         let active = guard.values().find(|a| a.id == id)?;
         active
@@ -203,7 +214,7 @@ impl Host {
     }
 
     /// Keeps a collected model for the import preview (only the latest few) and returns its ID.
-    pub fn stage_model(&self, package: msh_core::model_package::ModelPackage) -> u32 {
+    pub(crate) fn stage_model(&self, package: msh_core::model_package::ModelPackage) -> u32 {
         let id = self.new_id();
         let mut stages = self.stages.lock().unwrap_or_else(|e| e.into_inner());
         // The preview needs only the current model; older ones are dropped
@@ -213,7 +224,7 @@ impl Host {
     }
 
     /// A file of a staged model.
-    pub fn staged_file(&self, id: u32, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn staged_file(&self, id: u32, name: &str) -> Option<Vec<u8>> {
         let stages = self.stages.lock().ok()?;
         stages
             .get(&id)?
