@@ -64,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect(),
         clients: args.client,
         ping: Duration::from_secs(30),
+        broken,
     };
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(args.listen).await?;
@@ -75,11 +76,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 minute.tick().await;
                 let hub = every_minute.clone();
                 let _ = tokio::task::spawn_blocking(move || hub.tick()).await;
+                if every_minute.is_broken() {
+                    broken();
+                }
             }
         });
         web::serve(listener, hub, config, stop()).await
     })?;
     Ok(())
+}
+
+/// An error in the middle of a command: the open homes cannot be trusted any more. systemd starts
+/// the server again, and the browsers come back with the recovery copies.
+fn broken() {
+    eprintln!("The open homes are damaged by an error, see above. Starting again.");
+    std::process::exit(1);
 }
 
 /// Ends when the program is asked to stop (Ctrl+C, systemd).

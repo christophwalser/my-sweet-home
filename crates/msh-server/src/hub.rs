@@ -300,11 +300,24 @@ impl Hub {
         self.host.save_recovery_copies();
     }
 
+    /// Answers a browser that asks whether the connection works; false if the message is another.
+    pub fn answer_ping(&self, client: &str, text: &str) -> bool {
+        // Pings are short; commands can be large and are read only once
+        if text.len() > 100 {
+            return false;
+        }
+        let Ok(Message { id, ping: true, .. }) = serde_json::from_str(text) else {
+            return false;
+        };
+        let answer = format!(r#"{{"id":{id},"ok":null}}"#);
+        self.browsers.send(&answer, |c, _| c == client);
+        true
+    }
+
     /// Runs a message of a browser. The answer waits in its queue behind the changes the
     /// message led to.
     pub fn answer(&self, client: &str, text: &str) {
         let (id, result) = match serde_json::from_str::<Message>(text) {
-            Ok(Message { id, ping: true, .. }) => (id, Ok("null".to_owned())),
             Ok(Message {
                 id,
                 execute: Some(call),
@@ -611,6 +624,23 @@ impl Hub {
         self.folders.clean(Duration::from_secs(24 * 3600));
     }
 
+    /// Whether an error in a command left the open homes in a state nobody can use.
+    pub fn is_broken(&self) -> bool {
+        self.host.is_broken()
+    }
+
+    /// Runs something while no command can run.
+    #[cfg(test)]
+    pub fn instead_of_commands(&self, f: impl FnOnce()) {
+        let nothing = || {
+            f();
+            Err(())
+        };
+        let _ = self
+            .host
+            .move_doc("", "", std::path::Path::new(""), "", nothing);
+    }
+
     /// Disconnects the browsers and keeps what is not saved.
     pub fn shut_down(&self) {
         let _open = self.lock();
@@ -699,7 +729,10 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[0]["event"], "home-changed");
         assert_eq!(got[1]["id"], 5);
-        a.hub.answer(&a.browser.id, r#"{"id":"x","ping":true}"#);
+        assert!(
+            a.hub
+                .answer_ping(&a.browser.id, r#"{"id":"x","ping":true}"#)
+        );
         assert_eq!(a.receive(), [json!({ "id": "x", "ok": null })]);
         for broken in ["", "5", "{}", r#"{"id":1,"execute":7}"#] {
             a.hub.answer(&a.browser.id, broken);

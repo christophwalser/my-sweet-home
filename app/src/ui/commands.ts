@@ -203,7 +203,7 @@ async function download(): Promise<void> {
   const home = serverHome();
   // For "Save first"; a saved home stays as it is
   if (home.unsaved) await syncCameras();
-  await downloadHome(home);
+  await downloadHome(home.name);
 }
 
 /** Chooses a plan tool; tools that create base plan elements unlock the base plan. */

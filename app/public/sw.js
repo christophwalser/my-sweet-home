@@ -33,5 +33,8 @@ async function page(request) {
 }
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.mode === "navigate") event.respondWith(page(event.request));
+  const { mode, url } = event.request;
+  // A download is a navigation too: the offline page would be saved as a home
+  const isPage = mode === "navigate" && !new URL(url).pathname.startsWith("/api/");
+  if (isPage) event.respondWith(page(event.request));
 });

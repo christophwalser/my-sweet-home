@@ -107,6 +107,9 @@ own network, a laptop edits them. Design and stages:
   open homes: all browsers with the same home share one document and one undo history, get each
   change through their own queue, and the update always comes before the answer to the command.
   `web` is HTTP (list, upload, download, resources by content) and the WebSocket.
+- An error in the middle of a command can leave the open homes damaged. The server then ends,
+  systemd starts it again, and the browsers come back with the recovery copies (written every
+  minute).
 - A home nobody looks at is unloaded after 30 minutes; its unsaved changes stay as a recovery
   copy, as when the server stops. The undo history does not survive this.
 - The frontend has one module `platform` with two implementations: `desktop` (Tauri) and `web`

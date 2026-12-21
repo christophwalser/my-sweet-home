@@ -211,6 +211,12 @@ impl Host {
         self.docs.lock().ok().map(|mut d| f(&mut d))
     }
 
+    /// Whether an error in the middle of a command damaged the open homes: then no command works
+    /// any more.
+    pub fn is_broken(&self) -> bool {
+        self.docs.is_poisoned()
+    }
+
     /// Puts a document into a window, replacing its home.
     pub fn install_doc(
         &self,

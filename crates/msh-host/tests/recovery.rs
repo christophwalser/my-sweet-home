@@ -60,6 +60,35 @@ fn a_copy_is_written_once_per_change() {
 }
 
 #[test]
+fn a_copy_is_never_half_written() {
+    let Some(root) = isolated("a_copy_is_never_half_written") else {
+        return;
+    };
+    let (host, _) = host();
+    add_wall(&host, Some("main"), 0.0);
+    host.save_recovery_copies();
+    // A second name of each file shows whether it is written over or replaced
+    let dir = root.join("recovery");
+    let before: Vec<_> = files(&root)
+        .iter()
+        .map(|name| {
+            let old = root.join(format!("old-{name}"));
+            std::fs::hard_link(dir.join(name), &old).unwrap();
+            std::fs::write(&old, "x").unwrap();
+            (name.clone(), old)
+        })
+        .collect();
+    assert_eq!(before.len(), 2);
+    add_wall(&host, Some("main"), 100.0);
+    host.save_recovery_copies();
+    for (name, old) in before {
+        assert_eq!(std::fs::read(old).unwrap(), b"x", "{name} is written over");
+        assert_ne!(std::fs::read(dir.join(name)).unwrap(), b"x");
+    }
+    assert_eq!(files(&root).len(), 2);
+}
+
+#[test]
 fn saving_and_closing_remove_the_copy() {
     let Some(root) = isolated("saving_and_closing_remove_the_copy") else {
         return;

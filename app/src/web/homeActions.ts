@@ -28,9 +28,6 @@ export function stateText({ browsers, unsaved }: ListedHome): string {
   return unsaved ? `${open} ${t("It has unsaved changes.")}` : open;
 }
 
-/** What the actions need to know of a home. */
-type Known = Pick<ListedHome, "name" | "unsaved">;
-
 const paragraphs = (...texts: string[]) => texts.filter(Boolean).join("\n\n");
 
 /** Compares the home on the server with a file that has its name. */
@@ -112,12 +109,18 @@ export async function uploadHome(file: File): Promise<string | null> {
   }
 }
 
-export function renameHome(home: ListedHome): Promise<string | null> {
+/** The home as it is now: the list may be older than the last change in another window. */
+async function current(home: ListedHome): Promise<ListedHome> {
+  return (await findHome(home.name)) ?? home;
+}
+
+export async function renameHome(home: ListedHome): Promise<string | null> {
   const { name } = home;
+  const now = await current(home);
   return askName(
     {
       title: t('Rename "{name}"', { name }),
-      message: stateText(home) || undefined,
+      message: stateText(now) || undefined,
       confirm: t("Rename"),
       value: name,
     },
@@ -159,8 +162,8 @@ export async function discardChanges(name: string): Promise<string | null> {
 }
 
 /** Asks which state of a home with unsaved changes is meant; false: cancelled. */
-async function settleChanges(home: Known, title: string): Promise<boolean> {
-  if (!home.unsaved) return true;
+async function settleChanges(name: string, title: string): Promise<boolean> {
+  if (!(await findHome(name))?.unsaved) return true;
   const answer = await askChoice({
     title,
     message: t("The home has unsaved changes."),
@@ -170,19 +173,17 @@ async function settleChanges(home: Known, title: string): Promise<boolean> {
     ],
     cancel: t("Cancel"),
   });
-  if (answer === "save") await homes.save(home.name);
+  if (answer === "save") await homes.save(name);
   return answer !== null;
 }
 
-export async function duplicateHome(home: ListedHome): Promise<string | null> {
-  const { name } = home;
-  if (!(await settleChanges(home, t('Duplicate "{name}"', { name })))) return null;
+export async function duplicateHome(name: string): Promise<string | null> {
+  if (!(await settleChanges(name, t('Duplicate "{name}"', { name })))) return null;
   return homes.duplicate(name);
 }
 
-export async function downloadHome(home: Known): Promise<string | null> {
-  const { name } = home;
-  if (!(await settleChanges(home, t('Download "{name}"', { name })))) return null;
+export async function downloadHome(name: string): Promise<string | null> {
+  if (!(await settleChanges(name, t('Download "{name}"', { name })))) return null;
   const link = document.createElement("a");
   link.href = homes.fileUrl(name);
   link.download = `${name}.sh3d`;
@@ -192,10 +193,11 @@ export async function downloadHome(home: Known): Promise<string | null> {
 
 export async function deleteHome(home: ListedHome): Promise<string | null> {
   const { name } = home;
+  const now = await current(home);
   const sure = await askConfirm({
     title: t('Delete "{name}"?', { name }),
     message: paragraphs(
-      stateText(home),
+      stateText(now),
       t("The deleted home stays in the backup folder of the server."),
     ),
     confirm: t("Delete"),

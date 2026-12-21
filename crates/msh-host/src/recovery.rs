@@ -197,7 +197,14 @@ impl Host {
                 .map_err(|e| e.to_string())
                 .and_then(|()| file.save(&home).map_err(|e| e.to_string()))
                 .and_then(|()| serde_json::to_vec_pretty(&info).map_err(|e| e.to_string()))
-                .and_then(|json| std::fs::write(description, json).map_err(|e| e.to_string()));
+                .and_then(|json| {
+                    // Without its description a copy is not found: the old one stays until the
+                    // new one is complete
+                    let part = description.with_extension("json.tmp");
+                    std::fs::write(&part, json)
+                        .and_then(|()| std::fs::rename(&part, &description))
+                        .map_err(|e| e.to_string())
+                });
             if let Err(e) = written {
                 eprintln!("autosave of {} failed: {e}", home.display());
                 // The next autosave tries again

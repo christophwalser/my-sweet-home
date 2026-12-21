@@ -415,3 +415,34 @@ The core itself needs 2 to 7 ms as before. Only moving a piece in the small exam
 slower in all three series (about 3 ms until the 3D view is drawn). The time is lost in the
 window while drawing, with the same frontend and the same data; the cause was not found, and
 the larger reference home does not show it.
+
+## 15. Results of stage 2
+
+Done on 2026-12-21: server, start page, full editor in the browser, installable page, package and
+update. Not in the browser yet, and therefore not offered there: imports, library editor, exports,
+printing, photos, videos and the separate 3D window (stage 4), the phone viewer (stage 3).
+
+Tried with the Linux package in a container, in Edge, with a copy of the reference home:
+
+- Two browsers with the same home get each other's changes. After a restart of the server with
+  unsaved changes both come back by themselves, still unsaved. When the server is silent the
+  editor says so after at most 40 s and comes back when it answers again.
+- The home saved on the server is read by the original Sweet Home 3D with the same content.
+- Edge regards the page as installable. Without the server it shows the page that says so.
+- Installation, update and going back from a version that does not run, with systemd and the
+  restricted key. An update takes 3 s, building the package about 2 minutes.
+
+Speed with the server on the same PC, in ms from the start of an edit (medians of 10):
+
+| Edit, reference home | Browser: plan drawn | 3D view drawn | Windows app: plan drawn | 3D view drawn |
+|---|---|---|---|---|
+| Move a wall | 20 | 395 | 19 | 383 |
+| Color a wall side | 10 | 359 | 10 | 384 |
+| Move a piece of furniture | 22 | 72 | 27 | 72 |
+| Resize a piece of furniture | 19 | 71 | 29 | 70 |
+| Color a floor | 13 | 211 | 21 | 229 |
+| Undo | 12 | 210 | 13 | 214 |
+| Redo | 10 | 212 | 12 | 235 |
+
+The browser is not slower than the Windows app; the network adds its round trip. The Windows app
+is as fast as after stage 1.

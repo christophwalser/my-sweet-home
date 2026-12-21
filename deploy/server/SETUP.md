@@ -121,4 +121,8 @@ other internal names.
 | `/srv/msh/app`, `app.old` | The installed version and the one before |
 | `/etc/msh-server.env` | Address, proxy and port |
 
+**Getting a home back:** the start page has no button for `backup`. Copy the file to the PC and
+upload it. Exchange homes through the start page only, not by copying files into `homes`: unsaved
+changes the server still has for that home would come back on top of the copied file.
+
 `journalctl -u msh-server` shows the messages, `systemctl restart msh-server` starts it again.

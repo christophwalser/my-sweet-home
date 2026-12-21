@@ -9,7 +9,7 @@ use crate::folders::{Conflict, Error};
 use crate::hub::Hub;
 use axum::body::Body;
 use axum::extract::ws::{
-    Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
+    Message, Utf8Bytes, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
 };
 use axum::extract::{ConnectInfo, Json, Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, Uri, header};
@@ -34,6 +34,8 @@ use tower_http::services::{ServeDir, ServeFile};
 const FOR_EVER: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const CHECK_AGAIN: HeaderValue = HeaderValue::from_static("no-cache");
 const NEVER: HeaderValue = HeaderValue::from_static("no-store");
+/// Commands of a browser that wait for the one that runs.
+const WAITING_COMMANDS: usize = 8;
 /// Photos for the plan are sent as part of a command.
 const MAX_MESSAGE: usize = 96 * 1024 * 1024;
 const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
@@ -47,6 +49,8 @@ pub struct Config {
     pub clients: Vec<IpAddr>,
     /// How often an idle connection is kept alive (proxies close it after a while)
     pub ping: Duration,
+    /// Called when the open homes cannot be used any more; ends the program
+    pub broken: fn(),
 }
 
 #[derive(Clone)]
@@ -210,9 +214,11 @@ async fn work<T: Send + 'static>(
     f: impl FnOnce(&Hub) -> Result<T, Error> + Send + 'static,
 ) -> Result<T, Error> {
     let hub = app.hub.clone();
-    tokio::task::spawn_blocking(move || f(&hub))
-        .await
-        .map_err(|e| Error::Io(e.to_string()))?
+    let done = tokio::task::spawn_blocking(move || f(&hub)).await;
+    if app.hub.is_broken() {
+        (app.config.broken)();
+    }
+    done.map_err(|e| Error::Io(e.to_string()))?
 }
 
 /// An answer that is JSON text already.
@@ -470,17 +476,32 @@ async fn talk(app: App, enter: Enter, mut socket: WebSocket) {
     let heard = Mutex::new(Instant::now());
     let hear = || heard.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut sender, mut receiver) = socket.split();
-    let read = async {
+    let (commands, mut waiting) = tokio::sync::mpsc::channel::<Utf8Bytes>(WAITING_COMMANDS);
+    let failed = tokio::sync::Notify::new();
+    // Commands run one after another, beside the reading: a ping does not wait for a slow one
+    let run = async {
+        while let Some(text) = waiting.recv().await {
+            let client = client.clone();
+            let answered = work(&app, move |hub| {
+                hub.answer(&client, &text);
+                Ok(())
+            });
+            if answered.await.is_err() {
+                // The page must not wait for the answer: it hears that the connection ended
+                failed.notify_one();
+                return;
+            }
+        }
+    };
+    // Owns `commands`: when it is over, `run` ends after the commands that are waiting. What was
+    // sent before the page was closed still runs
+    let (hub, me, heard_now) = (&app.hub, &client, &hear);
+    let read = async move {
         while let Some(Ok(message)) = receiver.next().await {
-            *hear() = Instant::now();
+            *heard_now() = Instant::now();
             match message {
                 Message::Text(text) => {
-                    let client = client.clone();
-                    let answered = work(&app, move |hub| {
-                        hub.answer(&client, &text);
-                        Ok(())
-                    });
-                    if answered.await.is_err() {
+                    if !hub.answer_ping(me, &text) && commands.send(text).await.is_err() {
                         return;
                     }
                 }
@@ -512,10 +533,14 @@ async fn talk(app: App, enter: Enter, mut socket: WebSocket) {
             }
         }
     };
-    tokio::select! {
-        () = read => {}
-        () = write => {}
-    }
+    let talk = async {
+        tokio::select! {
+            () = read => {}
+            () = write => {}
+            () = failed.notified() => {}
+        }
+    };
+    tokio::join!(talk, run);
     let _ = work(&app, move |hub| {
         hub.leave(&client);
         Ok(())
@@ -554,6 +579,7 @@ mod tests {
             origins: vec!["https://homes.test".into()],
             clients: Vec::new(),
             ping: Duration::from_secs(30),
+            broken: || panic!("the server is broken"),
         }
     }
 
@@ -959,6 +985,77 @@ mod tests {
         assert_eq!(json(r).await, json!({ "name": "Neu" }));
         let r = change(&app, Method::POST, "/api/homes/Neu/save-as", body).await;
         assert_eq!(r.status(), 409);
+    }
+
+    #[tokio::test]
+    async fn a_ping_is_answered_while_a_command_runs() {
+        let (data, hub, _) = server();
+        let (address, _stop, _) = start(hub.clone(), config(&data)).await;
+        let mut s = open(&address, "Haus").await;
+        receive(&mut s).await;
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (held, is_held) = std::sync::mpsc::channel::<()>();
+        let slow = std::thread::spawn(move || {
+            hub.instead_of_commands(|| {
+                held.send(()).unwrap();
+                let _ = wait.recv_timeout(Duration::from_secs(3));
+            });
+        });
+        is_held.recv().unwrap();
+        execute(&mut s, 1, "wall_add", wall()).await;
+        s.send(tungstenite::Message::text(r#"{"id":2,"ping":true}"#))
+            .await
+            .unwrap();
+        assert_eq!(receive(&mut s).await["id"], 2);
+        let _ = go.send(());
+        slow.join().unwrap();
+        // The command goes on: the change first, then its answer
+        assert_eq!(receive(&mut s).await["event"], "home-changed");
+        assert_eq!(receive(&mut s).await["id"], 1);
+    }
+
+    #[tokio::test]
+    async fn commands_sent_before_the_page_closes_still_run() {
+        let (data, hub, _) = server();
+        let (address, _stop, _) = start(hub.clone(), config(&data)).await;
+        let mut s = open(&address, "Haus").await;
+        receive(&mut s).await;
+        for i in 0..20 {
+            execute(&mut s, i, "wall_add", wall()).await;
+        }
+        s.close(None).await.unwrap();
+        for _ in 0..100 {
+            if walls(&hub, "Haus") == 20 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(walls(&hub, "Haus"), 20);
+    }
+
+    #[tokio::test]
+    async fn an_error_that_breaks_the_open_homes_ends_the_program() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static BROKEN: AtomicU32 = AtomicU32::new(0);
+        let (data, hub, _) = server();
+        let mut config = config(&data);
+        config.broken = || {
+            BROKEN.fetch_add(1, Ordering::SeqCst);
+        };
+        let (address, _stop, _) = start(hub.clone(), config).await;
+        let mut s = open(&address, "Haus").await;
+        receive(&mut s).await;
+        execute(&mut s, 1, "wall_add", wall()).await;
+        receive(&mut s).await;
+        receive(&mut s).await;
+        assert_eq!(BROKEN.load(Ordering::SeqCst), 0);
+        let failing = std::thread::spawn(move || {
+            hub.instead_of_commands(|| panic!("a bug in a command"));
+        });
+        assert!(failing.join().is_err());
+        execute(&mut s, 2, "wall_add", wall()).await;
+        receive(&mut s).await;
+        assert_ne!(BROKEN.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

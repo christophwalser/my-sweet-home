@@ -77,6 +77,11 @@ test("other requests are left alone", async () => {
   expect(await get("no-cors", "https://home.test/res/lib/0-1/x")).toBeUndefined();
 });
 
+test("a download never becomes the offline page", async () => {
+  const { get } = await worker(up);
+  expect(await get("navigate", "https://home.test/api/homes/Haus/file")).toBeUndefined();
+});
+
 test("nothing but the offline page is kept", async () => {
   const { get, kept } = await worker(up);
   await get("navigate", page);

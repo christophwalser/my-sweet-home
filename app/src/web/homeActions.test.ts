@@ -3,7 +3,9 @@ import { formatDateTime } from "../i18n";
 import { useAsk } from "../ui/ask";
 import {
   conflictText,
+  deleteHome,
   downloadHome,
+  duplicateHome,
   formatSize,
   nameOfFile,
   saveHomeAs,
@@ -103,10 +105,39 @@ test("not replacing asks for the name again", async () => {
   expect(requests).toHaveLength(1);
 });
 
+/** A server whose homes are the given ones now, whatever the page showed before. */
+function serverWith(...now: ListedHome[]) {
+  const changes: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/homes" && !init) return Response.json(now);
+    changes.push(`${init?.method} ${url}`);
+    return Response.json({ name: "Haus" });
+  });
+  return changes;
+}
+
 test("a download that is cancelled saves nothing", async () => {
-  const requests = server();
-  const done = downloadHome({ name: "Haus", unsaved: true });
+  const changes = serverWith(home({ unsaved: true }));
+  const done = downloadHome("Haus");
   (await question()).answer(null);
   expect(await done).toBeNull();
-  expect(requests).toEqual([]);
+  expect(changes).toEqual([]);
+});
+
+test("a copy asks about changes made after the list was loaded", async () => {
+  const changes = serverWith(home({ unsaved: true }));
+  const done = duplicateHome("Haus");
+  (await question()).answer({ id: "save", text: "" });
+  expect(await done).toBe("Haus");
+  expect(changes).toEqual(["POST /api/homes/Haus/save", "POST /api/homes/Haus/duplicate"]);
+});
+
+test("deleting tells who has the home open now", async () => {
+  const changes = serverWith(home({ browsers: 1, unsaved: true }));
+  const done = deleteHome(home());
+  const asked = await question();
+  expect(asked.message).toContain("The home is open in a browser. It has unsaved changes.");
+  asked.answer(null);
+  expect(await done).toBeNull();
+  expect(changes).toEqual([]);
 });

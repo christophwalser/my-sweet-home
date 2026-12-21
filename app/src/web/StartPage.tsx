@@ -98,8 +98,8 @@ export default function StartPage() {
     { label: t("Open"), action: () => window.location.assign(homeAddress(home.name)) },
     { separator: true },
     { label: t("Rename…"), action: () => void act(() => renameHome(home)) },
-    { label: t("Duplicate"), action: () => void act(() => duplicateHome(home)) },
-    { label: t("Download"), action: () => void act(() => downloadHome(home)) },
+    { label: t("Duplicate"), action: () => void act(() => duplicateHome(home.name)) },
+    { label: t("Download"), action: () => void act(() => downloadHome(home.name)) },
     { separator: true },
     { label: t("Delete…"), danger: true, action: () => void act(() => deleteHome(home)) },
   ];
