@@ -7,20 +7,20 @@
 //! by the origin.
 
 use crate::document::Document;
+use crate::paths::InputPath;
 use crate::registry::{CommandError, Registry};
 use base64::Engine;
 use msh_model::BackgroundImage;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 #[derive(Deserialize, JsonSchema)]
 struct SetParams {
     /// Level ID; default: the selected level, or the home itself if it has no levels
     level: Option<String>,
     /// Image file (PNG, JPEG, BMP or GIF)
-    path: Option<PathBuf>,
+    path: Option<InputPath>,
     /// The image as base64 (PNG, JPEG, BMP or GIF) instead of a file, e.g. a rendered PDF page
     image_base64: Option<String>,
     /// Real length of the scale marker in cm

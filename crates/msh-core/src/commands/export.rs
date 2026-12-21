@@ -1,6 +1,7 @@
 //! File exports: plan as SVG, PNG, PDF or DXF, furniture list as CSV.
 
 use crate::Document;
+use crate::paths::OutputPath;
 use crate::registry::{CommandError, Registry};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -51,7 +52,7 @@ struct TitleBlockParams {
 struct PlanParams {
     /// File to write (.svg, .png, .pdf or .dxf); a PDF without a path returns its pages as
     /// SVG documents (a preview)
-    path: Option<PathBuf>,
+    path: Option<OutputPath>,
     /// "svg", "png", "pdf" or "dxf" (default: from the file extension)
     format: Option<PlanFormat>,
     /// DXF: unit of the drawing "mm" (default), "cm" or "m"
@@ -82,7 +83,7 @@ struct PlanParams {
 struct DocumentParams {
     /// PDF file to write; without a path the pages are returned as SVG documents (for
     /// printing)
-    path: Option<PathBuf>,
+    path: Option<OutputPath>,
     /// Include the furniture list (default true)
     furniture: Option<bool>,
     /// Include the plan (default true)
@@ -121,7 +122,7 @@ struct DocumentParams {
 #[derive(Deserialize, JsonSchema)]
 struct CsvParams {
     /// File to write (.csv)
-    path: PathBuf,
+    path: OutputPath,
     /// Columns (Sweet Home 3D property names such as NAME, WIDTH, PRICE); default: the
     /// home's furniture table columns
     columns: Option<Vec<String>>,
@@ -167,7 +168,7 @@ fn export_plan(doc: &Document, p: PlanParams) -> Result<serde_json::Value, Comma
     let format = match p.format {
         Some(f) => f,
         None if p.path.is_none() => PlanFormat::Pdf,
-        None => match p.path.as_deref().and_then(extension).as_deref() {
+        None => match p.path.as_ref().and_then(|p| extension(p)).as_deref() {
             Some("svg") => PlanFormat::Svg,
             Some("png") => PlanFormat::Png,
             Some("pdf") => PlanFormat::Pdf,
@@ -195,7 +196,7 @@ fn export_plan(doc: &Document, p: PlanParams) -> Result<serde_json::Value, Comma
         for level in &selected {
             let path = match level {
                 Some(l) if selected.len() > 1 => with_suffix(target, &l.attrs.name),
-                _ => target.clone(),
+                _ => target.to_path_buf(),
             };
             let dxf = msh_export::plan_dxf(home, level.map(|l| l.attrs.id.as_str()), unit);
             write(&path, dxf.as_bytes())?;
@@ -265,7 +266,7 @@ fn export_plan(doc: &Document, p: PlanParams) -> Result<serde_json::Value, Comma
             for (level, drawing) in &drawings {
                 let path = match level {
                     Some(l) if several => with_suffix(target, &l.attrs.name),
-                    _ => target.clone(),
+                    _ => target.to_path_buf(),
                 };
                 let [x, y, w, h] = drawing.view_box;
                 let svg = format!(

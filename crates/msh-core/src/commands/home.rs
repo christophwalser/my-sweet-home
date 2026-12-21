@@ -2,12 +2,12 @@
 
 use super::{color_hex, deg, round2};
 use crate::document::{DEFAULT_WALL_HEIGHT, Document};
+use crate::paths::{InputPath, OutputPath};
 use crate::registry::{CommandError, CommandResult, Registry};
 use msh_model::{Furniture, PieceKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 #[derive(Deserialize, JsonSchema)]
 struct NewParams {
@@ -20,13 +20,13 @@ struct NewParams {
 #[derive(Deserialize, JsonSchema)]
 struct OpenParams {
     /// Path of a .sh3d file (or a standalone Home.xml)
-    path: PathBuf,
+    path: InputPath,
 }
 
 #[derive(Deserialize, JsonSchema)]
 struct SaveParams {
     /// Target path (.sh3d); defaults to the path the home was opened from
-    path: Option<PathBuf>,
+    path: Option<OutputPath>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -145,7 +145,7 @@ pub(super) fn register(r: &mut Registry) {
         false,
         |doc, p: SaveParams| {
             let path = doc
-                .save(p.path.as_deref())
+                .save(p.path.as_ref().map(AsRef::as_ref))
                 .map_err(|e| CommandError::failed(e.to_string()))?;
             Ok(json!({ "saved": path }))
         },

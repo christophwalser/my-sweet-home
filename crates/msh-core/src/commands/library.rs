@@ -8,6 +8,7 @@
 
 use crate::catalog::CatalogIndex;
 use crate::catalog_settings::{CatalogSettings, ItemKind};
+use crate::paths::{InputPath, LibraryPath};
 use crate::registry::{CommandError, Registry};
 use msh_catalog::library_edit::record;
 use msh_catalog::{
@@ -16,7 +17,7 @@ use msh_catalog::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 #[derive(Deserialize, JsonSchema)]
 struct NoParams {}
@@ -24,7 +25,7 @@ struct NoParams {}
 #[derive(Deserialize, JsonSchema)]
 struct ImportParams {
     /// Path of a furniture (.sh3f) or texture (.sh3t) library file
-    path: PathBuf,
+    path: InputPath,
     /// Replace a library with the same file name in the user folder
     replace: Option<bool>,
 }
@@ -32,7 +33,7 @@ struct ImportParams {
 #[derive(Deserialize, JsonSchema)]
 struct VisibleParams {
     /// Path of a library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Show (true) or hide (false) its items in the catalog
     visible: bool,
 }
@@ -58,7 +59,7 @@ struct CategoryParams {
 #[derive(Deserialize, JsonSchema)]
 struct RemoveParams {
     /// Path of a library in the user's library folder (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
 }
 
 fn kind_name(kind: CatalogKind) -> &'static str {
@@ -130,7 +131,7 @@ pub(super) fn register(r: &mut Registry) {
                 .file_name()
                 .ok_or_else(|| CommandError::failed("the path has no file name"))?;
             let target = dir.join(file_name);
-            if target == p.path {
+            if target == *p.path {
                 return Err(CommandError::failed(
                     "the library is already in the user folder",
                 ));
@@ -144,7 +145,7 @@ pub(super) fn register(r: &mut Registry) {
             std::fs::create_dir_all(&dir).map_err(|e| CommandError::failed(e.to_string()))?;
             record("import", std::slice::from_ref(&target), || {
                 std::fs::copy(&p.path, &target).map_err(|source| CatalogError::Io {
-                    path: p.path.clone(),
+                    path: p.path.to_path_buf(),
                     source,
                 })
             })
@@ -161,7 +162,7 @@ pub(super) fn register(r: &mut Registry) {
          homes that use its items are not affected.",
         false,
         |_doc, p: VisibleParams| {
-            if !find_all_libraries(&[]).iter().any(|l| l == &p.path) {
+            if !find_all_libraries(&[]).iter().any(|l| *l == *p.path) {
                 return Err(CommandError::failed("unknown library (see library_list)"));
             }
             let mut settings = CatalogSettings::load();
@@ -231,7 +232,7 @@ pub(super) fn register(r: &mut Registry) {
             }
             record("remove library", std::slice::from_ref(&p.path), || {
                 std::fs::rename(&p.path, &target).map_err(|source| CatalogError::Io {
-                    path: p.path.clone(),
+                    path: p.path.to_path_buf(),
                     source,
                 })
             })
