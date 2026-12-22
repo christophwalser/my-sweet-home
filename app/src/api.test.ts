@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { docResourceUrl, libResourceUrl, setDocAddresses, setLibraryVersions } from "./api";
+import {
+  docResourceUrl,
+  firstCopyUrl,
+  libResourceUrl,
+  setDocAddresses,
+  setLibraryVersions,
+} from "./api";
 import { platform } from "./platform";
 
 const base = platform.resourceBase;
@@ -13,6 +19,29 @@ test("resources of a home use the address of their content", () => {
   expect(docResourceUrl(4, "1/chair.obj")).toBe(`${base}/doc/4/1/chair.obj`);
   setDocAddresses(3, undefined);
   expect(docResourceUrl(3, "1/chair.obj")).toBe(`${base}/doc/3/1/chair.obj`);
+});
+
+test("equal pictures have one address", () => {
+  const groups = { "1": "h1", "2": "h2", "3": "h3" };
+  setDocAddresses(3, groups, { "2/oak & ash.png": "1/a b.png" });
+  const first = `${base}/doc/h1/1/a%20b.png`;
+  expect(docResourceUrl(3, "2/oak & ash.png")).toBe(first);
+  expect(docResourceUrl(3, "1/a b.png")).toBe(first);
+  // The same picture named by a model file
+  expect(firstCopyUrl(`${base}/doc/h2/2/oak%20%26%20ash.png`)).toBe(first);
+  expect(firstCopyUrl(`${base}/doc/h2/2/oak & ash.png`)).toBe(first);
+  for (const other of [
+    `${base}/doc/h2/2/other.png`,
+    `${base}/doc/h9/2/oak%20%26%20ash.png`,
+    `${base}/lib/0/2/oak%20%26%20ash.png`,
+    `${base}/doc/h2/2/100%.png`,
+    "blob:abc",
+  ]) {
+    expect(firstCopyUrl(other)).toBe(other);
+  }
+  // The desktop app has neither
+  setDocAddresses(3, undefined);
+  expect(firstCopyUrl(`${base}/doc/3/2/a.png`)).toBe(`${base}/doc/3/2/a.png`);
 });
 
 test("resources of a library carry its version", () => {

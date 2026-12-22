@@ -292,7 +292,7 @@ export function applyHome(received: OpenedHome, patched = false): void {
           roomFloors: shareStructure(before.roomFloors, received.roomFloors),
         }
       : received;
-  setDocAddresses(next.id, next.resources);
+  setDocAddresses(next.id, next.resources, next.copies);
   // Keep only selected elements that still exist (e.g. after undo or delete)
   const ids = newHome ? new Set<string>() : allIds(next);
   useStore.setState({

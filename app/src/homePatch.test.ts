@@ -133,6 +133,11 @@ describe("applyPatch", () => {
     expect(next?.by).toBe("b");
     const resources = { "1": "h1", "2": "h2" };
     expect(applyPatch(shared, { ...patch({}), resources })?.resources).toBe(resources);
+    const copies = { "2/a.png": "1/a.png" };
+    const copied = applyPatch(shared, { ...patch({}), resources, copies });
+    expect(copied?.copies).toBe(copies);
+    if (copied)
+      expect(applyPatch(copied, { ...patch({}), base: copied.seq ?? 0 })?.copies).toBe(copies);
     // A change nobody made in a browser
     expect(applyPatch(shared, patch({}))?.by).toBeUndefined();
   });

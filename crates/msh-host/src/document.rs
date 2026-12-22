@@ -93,6 +93,7 @@ impl ActiveDoc {
                     &derived,
                 ),
                 resources: new_contents.then(|| self.resources()).flatten(),
+                copies: new_contents.then(|| self.copies()).flatten(),
                 by,
             })),
             _ => HomeUpdate::Full(Box::new(HomeView {
@@ -119,7 +120,11 @@ impl ActiveDoc {
     }
 
     fn resources(&self) -> Option<BTreeMap<String, String>> {
-        self.addresses.as_ref().map(|a| a.0.clone())
+        self.addresses.as_ref().map(|a| a.groups.clone())
+    }
+
+    fn copies(&self) -> Option<BTreeMap<String, String>> {
+        self.addresses.as_ref().map(|a| a.copies.clone())
     }
 }
 
@@ -149,6 +154,9 @@ pub struct HomePatch {
     /// See `HomeView::resources`; only if contents were added or removed
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resources: Option<BTreeMap<String, String>>,
+    /// See `HomeView::copies`; sent together with `resources`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copies: Option<BTreeMap<String, String>>,
     /// See `HomeView::by`
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
@@ -177,6 +185,10 @@ pub struct HomeView {
     /// instead of the number of the home (`/doc/{address}/{entry}`)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resources: Option<BTreeMap<String, String>>,
+    /// Shared homes only: pictures that are equal to another one, and the name of the first
+    /// one, so that browsers load it only once
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copies: Option<BTreeMap<String, String>>,
     /// The browser whose command led to this state; only its own view follows the cameras
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
@@ -198,6 +210,7 @@ impl HomeView {
             camera_moves: active.camera_moves,
             seq: active.seq,
             resources: active.resources(),
+            copies: active.copies(),
             by: None,
         }
     }

@@ -424,6 +424,8 @@ export type OpenedHome = {
   cameraMoves: number;
   /** Homes on a server: addresses of the contents by the first part of their names */
   resources?: Record<string, string>;
+  /** Homes on a server: pictures equal to another one, with the name of the first one */
+  copies?: Record<string, string>;
   /** Homes on a server: the browser whose command led to this state */
   by?: string;
   /** What the view of this window follows (set when the state is applied) */

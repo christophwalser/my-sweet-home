@@ -27,6 +27,7 @@ export type HomePatch = {
   cameraMoves: number;
   /** See OpenedHome; only if contents were added or removed */
   resources?: Record<string, string>;
+  copies?: Record<string, string>;
   by?: string;
   changes: {
     /** Changed fields of the home with their new values */
@@ -128,6 +129,7 @@ export function applyPatch(prev: OpenedHome, patch: HomePatch): OpenedHome | nul
     redoHistory: patch.redoHistory,
     cameraMoves: patch.cameraMoves,
     resources: patch.resources ?? prev.resources,
+    copies: patch.copies ?? prev.copies,
     by: patch.by,
   };
 }

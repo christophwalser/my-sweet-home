@@ -256,7 +256,7 @@ impl Host {
         let docs = self.docs.lock().ok()?;
         docs.values()
             .filter(|d| {
-                let addresses = d.addresses.as_ref().and_then(|a| a.0.get(group));
+                let addresses = d.addresses.as_ref().and_then(|a| a.groups.get(group));
                 addresses.is_some_and(|a| a == address)
             })
             .find_map(|d| d.doc.file.contents.iter().find(|c| c.name == name))

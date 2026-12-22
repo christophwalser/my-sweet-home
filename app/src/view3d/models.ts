@@ -10,10 +10,13 @@ import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { TDSLoader } from "three/examples/jsm/loaders/TDSLoader.js";
-import { docResourceUrl } from "../api";
+import { docResourceUrl, firstCopyUrl } from "../api";
 import type { Piece, Texture } from "../model";
 import { DEFAULT_MATERIALS } from "./defaultMaterials";
 import { boxProjectedUvs, cachedTexture, clearTextureCache } from "./textures";
+
+// Models bring their own copies of the same textures: only the first one is loaded
+THREE.DefaultLoadingManager.setURLModifier(firstCopyUrl);
 
 const cache = new Map<string, Promise<THREE.Object3D>>();
 /**
@@ -146,7 +149,7 @@ async function withoutMissingTextures(mtl: string, base: string): Promise<string
   await Promise.all(
     [...files].map(async (file) => {
       const url = base + file.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
-      const res = await fetch(url).catch(() => null);
+      const res = await fetch(firstCopyUrl(url)).catch(() => null);
       if (!res?.ok) missing.add(file);
     }),
   );
