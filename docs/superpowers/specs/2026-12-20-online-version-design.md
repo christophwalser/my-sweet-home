@@ -455,7 +455,7 @@ its plan. Pictures are at most 1024 pixels large in the viewer; the floor plan b
 keeps its full size.
 
 Tried in Edge with an imitated phone (touch, 412 × 830 and across) and a copy of the reference
-home, not on a real phone yet:
+home; afterwards the user tried it on the real phone, without problems:
 
 - Plan, 3D view and visit by touch; a finger that is taken away by a call or by switching the view
   does not leave the stick pushed.
