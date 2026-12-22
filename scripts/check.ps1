@@ -22,6 +22,7 @@ try {
         Step 'typescript' { pnpm typecheck }
         Step 'vitest'     { pnpm test }
         Step 'i18n'       { node scripts/i18n-check.mjs }
+        Step 'tauri versions' { node scripts/tauri-versions-check.mjs }
     } finally { Pop-Location }
     # Files written by msh, read with the original Sweet Home 3D (needs Sweet Home 3D and a JDK)
     $sh3dJar = 'C:\Program Files\Sweet Home 3D\lib\SweetHome3D.jar'

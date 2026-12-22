@@ -95,6 +95,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: node scripts/i18n-check.mjs
+      - run: node scripts/tauri-versions-check.mjs
       - run: pnpm audit --prod
 
   dependencies:

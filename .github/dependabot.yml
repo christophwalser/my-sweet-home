@@ -14,6 +14,12 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # Tauri crates and npm packages must have the same major.minor version, but come in two pull
+      # requests. In groups of their own (the first match counts) they do not hold up the others:
+      # update the other side in one of the two (see app/scripts/tauri-versions-check.mjs).
+      tauri:
+        patterns: ["tauri", "tauri-*"]
+        update-types: [minor, patch]
       cargo-minor:
         update-types: [minor, patch]
     ignore:
@@ -27,5 +33,8 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      tauri:
+        patterns: ["@tauri-apps/*"]
+        update-types: [minor, patch]
       npm-minor:
         update-types: [minor, patch]
