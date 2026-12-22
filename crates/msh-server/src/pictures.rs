@@ -20,18 +20,26 @@ pub struct Small {
     pub content_type: &'static str,
 }
 
+/// The format of a file that can become smaller, at a glance.
+pub fn picture(data: &[u8]) -> Option<ImageFormat> {
+    let format = image::guess_format(data).ok()?;
+    let known = matches!(format, ImageFormat::Jpeg | ImageFormat::Png);
+    (known && data.len() >= WORTH_IT).then_some(format)
+}
+
 /// A smaller version of a picture; `None` if the file itself is the best to send: it is small,
 /// no picture, or cannot be read.
 pub fn small(data: &[u8]) -> Option<Small> {
-    let format = image::guess_format(data).ok()?;
-    if data.len() < WORTH_IT || !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
-        return None;
-    }
+    let format = picture(data)?;
     let mut reader = ImageReader::with_format(Cursor::new(data), format);
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_MEMORY);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
+    // Not all kinds of files keep to the limits by themselves
+    if decoder.total_bytes() > MAX_MEMORY {
+        return None;
+    }
     let (width, height) = decoder.dimensions();
     let is_large = width.max(height) > LONGEST_SIDE;
     // Making a photo of the same size again would only make it worse
@@ -232,6 +240,17 @@ pub(crate) mod tests {
         };
         // The header is fine: it is the limit that stops it
         assert_eq!(read(Some(u64::MAX)).unwrap(), (0xFFFF, 0xFFFF));
+        assert!(small(&data).is_none());
+    }
+
+    #[test]
+    fn a_photo_with_too_many_pixels_is_not_read() {
+        let mut data = jpeg(&photo(600, 600));
+        // Height and width in the header of the frame, 8000 and 12000: 288 MB of pixels
+        let frame = data.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        data[frame + 5..frame + 9].copy_from_slice(&[0x1F, 0x40, 0x2E, 0xE0]);
+        let reader = ImageReader::with_format(Cursor::new(&data), ImageFormat::Jpeg);
+        assert_eq!(reader.into_dimensions().unwrap(), (12000, 8000));
         assert!(small(&data).is_none());
     }
 }

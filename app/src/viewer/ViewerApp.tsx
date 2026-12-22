@@ -15,8 +15,9 @@ import { ServerHint, ServerStatus } from "../web/ServerStatus";
 import { onServerEvent, useSession } from "../web/session";
 import { useHomeOfServer } from "../web/useHomeOfServer";
 import { startPerson } from "./personOnPlan";
+import { fingersOfTheirOwn } from "./touch";
 import ViewerPlan from "./ViewerPlan";
-import { keepMode, type Mode, useViewer } from "./viewerStore";
+import { comeBack, keepMode, keepPlace, type Mode, useViewer } from "./viewerStore";
 import "../App.css";
 import "./viewer.css";
 
@@ -47,6 +48,15 @@ export default function ViewerApp({ home }: { home: string }) {
       for (const stop of stops) stop();
     };
   }, []);
+  useEffect(() => {
+    if (!useStore.getState().opened) comeBack(home);
+    const leave = () => {
+      if (document.hidden) keepPlace(useSession.getState().home ?? home);
+    };
+    // Before the page goes; a hidden page may end without another word
+    document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, [home]);
   useHomeOfServer(home, "viewer");
 
   useEffect(() => {
@@ -70,7 +80,7 @@ export default function ViewerApp({ home }: { home: string }) {
   ];
 
   return (
-    <div className={`viewer viewer-${mode}`}>
+    <div className={`viewer viewer-${mode}`} {...fingersOfTheirOwn}>
       <header>
         <a href="/" aria-label={t("Back to the list of homes")}>
           <Icon name="chevleft" size={22} />

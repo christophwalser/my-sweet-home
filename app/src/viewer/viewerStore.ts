@@ -28,3 +28,42 @@ export function keepMode(): () => void {
     for (const stop of stops) stop();
   };
 }
+
+const key = (home: string) => `msh.viewer.${home}`;
+
+/** Remembers what is shown of a home for a page that is loaded again, see `comeBack`. */
+export function keepPlace(home: string): void {
+  const { mode, person } = useViewer.getState();
+  const place = { mode, person, level: useStore.getState().selectedLevel };
+  try {
+    sessionStorage.setItem(key(home), JSON.stringify(place));
+  } catch {
+    // Nothing is kept here: the page starts anew
+  }
+}
+
+/**
+ * Shows what was shown before the page was loaded again: after an update of the server, or when
+ * the phone needed the memory of the page. For the start, before the home is there.
+ */
+export function comeBack(home: string): void {
+  let place: { mode?: unknown; person?: Partial<CameraPose> | null; level?: unknown } | null;
+  try {
+    place = JSON.parse(sessionStorage.getItem(key(home)) ?? "null");
+  } catch {
+    return;
+  }
+  if (!place) return;
+  const { mode, person: p, level } = place;
+  if (mode === "plan" || mode === "aerial" || mode === "observer") useViewer.setState({ mode });
+  if (p && [p.x, p.y, p.z, p.yaw, p.pitch, p.fov].every(Number.isFinite)) {
+    useViewer.setState({ person: p as CameraPose });
+  }
+  // The level when the home is there, before anything is drawn
+  const stop = useStore.subscribe(({ opened, selectLevel }) => {
+    if (!opened) return;
+    stop();
+    const found = opened.home.levels.find((l) => l.attrs.id === level);
+    if (found) selectLevel(found.attrs.id);
+  });
+}

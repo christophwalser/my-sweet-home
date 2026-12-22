@@ -98,3 +98,13 @@ export function groundMove(
     (right[1] * stick.side - right[0] * stick.forward) * k,
   ];
 }
+
+/**
+ * For the element around the views. The 3D view hears the moves of all fingers on the page and
+ * takes each for its own: those of fingers that started elsewhere, e.g. on the stick, end here.
+ */
+export const fingersOfTheirOwn = {
+  onPointerMove(e: { pointerType: string; target: EventTarget; stopPropagation(): void }) {
+    if (e.pointerType !== "mouse" && !(e.target instanceof HTMLCanvasElement)) e.stopPropagation();
+  },
+};

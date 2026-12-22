@@ -3,6 +3,8 @@
 // until they are loaded again. Also texture coordinates for models that have none.
 
 import * as THREE from "three";
+import { platform } from "../platform";
+import { reach } from "./reach";
 
 const loaded = new Map<string, ImageSource>();
 const pending = new Map<string, Promise<ImageSource>>();
@@ -28,10 +30,20 @@ function placeholderImage(): HTMLCanvasElement | null {
   return placeholder;
 }
 
+/** An image that failed is asked for again when the server answers, unless there is none. */
+async function loadImage(url: string): Promise<HTMLImageElement> {
+  try {
+    return await imageLoader.loadAsync(url);
+  } catch (e) {
+    if (!platform.can.server || !(await reach(url)).ok) throw e;
+    return imageLoader.loadAsync(url);
+  }
+}
+
 function loadSource(url: string): Promise<ImageSource> {
   let p = pending.get(url);
   if (!p) {
-    p = imageLoader.loadAsync(url).then((image) => {
+    p = loadImage(url).then((image) => {
       const source = new THREE.Source(image);
       loaded.set(url, source);
       return source;

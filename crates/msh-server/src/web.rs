@@ -408,12 +408,13 @@ async fn resource(State(app): State<App>, uri: Uri) -> Response {
 /// The same as `/res/…` with smaller pictures, for the viewer.
 async fn small_resource(State(app): State<App>, uri: Uri) -> Response {
     let mut found = find_resource(&app, "/small", uri).await;
-    if let Some(r) = &mut found {
-        // A page asks for many at once: they must not fill the memory
-        let _turn = PICTURES.acquire().await;
+    if let Some(r) = found
+        .as_mut()
+        .filter(|r| pictures::picture(&r.data).is_some())
+    {
         let data = std::mem::take(&mut r.data);
         // Not through `work`: a picture that cannot be handled is no reason to stop
-        let made = tokio::task::spawn_blocking(move || {
+        let made = in_turn(&PICTURES, move || {
             let small = std::panic::catch_unwind(|| pictures::small(&data));
             (small.ok().flatten(), data)
         })
@@ -428,6 +429,20 @@ async fn small_resource(State(app): State<App>, uri: Uri) -> Response {
         }
     }
     resource_answer(found)
+}
+
+/// Runs heavy work, as much at once as there are `turns`: a page asks for many pictures, and they
+/// must not fill the memory. Work that nobody waits for any more keeps its turn until it is done.
+async fn in_turn<T: Send + 'static>(
+    turns: &'static Semaphore,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    let turn = turns.acquire().await;
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        work()
+    })
+    .await
 }
 
 async fn find_resource(app: &App, prefix: &'static str, uri: Uri) -> Option<Resource> {
@@ -1195,5 +1210,19 @@ mod tests {
             .expect("the server did not stop")
             .unwrap();
         assert_eq!(walls(&data.hub(), "Haus"), 1);
+    }
+
+    #[tokio::test]
+    async fn work_that_nobody_waits_for_keeps_its_turn() {
+        static TURNS: Semaphore = Semaphore::const_new(1);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let work = in_turn(&TURNS, move || wait.recv());
+        // The browser goes away in the middle
+        let gone = tokio::time::timeout(Duration::from_millis(100), work).await;
+        assert!(gone.is_err());
+        assert_eq!(TURNS.available_permits(), 0);
+        go.send(()).unwrap();
+        in_turn(&TURNS, || ()).await.unwrap();
+        assert_eq!(TURNS.available_permits(), 1);
     }
 }

@@ -120,7 +120,7 @@ own network, a laptop edits them. Design and stages:
   the server runs only a short list of reading commands. `web/device.ts` chooses the page; a link
   on the start page overrides it for the device.
 - The viewer loads its resources from `/small/…`: pictures of at most 1024 pixels, made by the
-  server when asked for (`pictures.rs`). Equal files of a home have one address
+  server when asked for (`pictures.rs`). Files that do not arrive are asked for again (`reach.ts`). Equal pictures of a home have one address
   (`msh-host/addresses.rs`), so every browser loads them once.
 - The page is installable. Its service worker keeps no homes and no program, only the page that
   says the server cannot be reached.

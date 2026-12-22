@@ -96,6 +96,7 @@ export default function ViewerPlan() {
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);
+      frame.current = 0;
       clearTimeout(tapTimer.current);
     },
     [],

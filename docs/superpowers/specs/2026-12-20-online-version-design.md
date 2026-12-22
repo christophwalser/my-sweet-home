@@ -463,6 +463,9 @@ home, not on a real phone yet:
   the phone. The server refuses edits of a viewer.
 - After a restart of the server the viewer comes back with the same level, view and position. A
   renamed home keeps running, a deleted one leads back to the list.
+- A page that is loaded again shows the same level, view and person. Files that do not arrive while
+  the connection is away are asked for again for about a minute. The picture comes back after the
+  phone took the graphics card away.
 
 | Reference home, all loaded | Before (stage 0) | Viewer |
 |---|---|---|

@@ -397,6 +397,9 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
         frame = requestAnimationFrame(render);
       }
     };
+    // A phone takes the graphics card away from pages in the background. three.js sets it up
+    // again, but draws nothing
+    renderer.domElement.addEventListener("webglcontextrestored", requestRender);
     // The perspective camera follows the parallel one: points of view, photos and the
     // camera stored in the home use it
     const syncPerspective = () => {
@@ -860,6 +863,7 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
       ro.disconnect();
       cancelAnimationFrame(frame);
       cancelAnimationFrame(pivotAnimation);
+      renderer.domElement.removeEventListener("webglcontextrestored", requestRender);
       renderer.domElement.removeEventListener("pointerenter", onEnter);
       renderer.domElement.removeEventListener("pointerleave", onLeave);
       renderer.domElement.removeEventListener("dblclick", onDoubleClick);
@@ -1297,7 +1301,9 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
     if (opened && viewMode === "observer") {
       const home = opened.home;
       const observer = home.cameras.find((cam) => cam.attrs.role === "observerCamera");
-      const pose = poses.current.observer ?? useStore.getState().visitorPose;
+      // The person of the viewer may have been put elsewhere since the last visit
+      const pose =
+        useViewer.getState().person ?? poses.current.observer ?? useStore.getState().visitorPose;
       const viewer = pose
         ? new THREE.Vector3(pose.x, pose.z, pose.y)
         : observer
