@@ -1,0 +1,25 @@
+[Unit]
+Description=My Sweet Home, homes in the browser
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=msh
+UMask=0027
+# MSH_PORT, and MSH_ARGS: --origin (address in the browser) and --client (the reverse proxy)
+EnvironmentFile=/etc/msh-server.env
+# Furniture.jar and Textures.jar of Sweet Home 3D, if wanted
+Environment=MSH_CATALOG_DIR=/srv/msh/data/catalog
+ExecStart=/srv/msh/app/msh-server --data /srv/msh/data --web /srv/msh/app/web --listen 0.0.0.0:${MSH_PORT} $MSH_ARGS
+Restart=on-failure
+RestartSec=2
+# Time to write the unsaved changes of the open homes
+TimeoutStopSec=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/msh/data
+
+[Install]
+WantedBy=multi-user.target

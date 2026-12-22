@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import { type Home, piecesWithTop } from "../model";
+import type { Section, SectionSide } from "./section";
 
 /** Kinds of elements that can be selected in the 3D view. */
 export type ElementKind = "furniture" | "wall" | "room";
@@ -159,18 +160,6 @@ export class SelectionOutline {
 }
 
 // ------------------------------------------------------------------ Section planes
-
-/** Side of the plan a vertical section cuts away from. */
-export type SectionSide = "front" | "left" | "back" | "right";
-
-export type Section = {
-  /** Everything above this height (cm above the ground) is cut away; null: no cut */
-  horizontal: number | null;
-  /** Vertical cut: the share (0..1) of the home cut away, counted from `side` */
-  vertical: { side: SectionSide; position: number } | null;
-};
-
-export const NO_SECTION: Section = { horizontal: null, vertical: null };
 
 /** Direction towards the side of the plan in the scene (front is the bottom of the plan). */
 const SIDE_DIRECTION: Record<SectionSide, [number, number]> = {

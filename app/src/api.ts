@@ -1,7 +1,9 @@
-// Thin wrappers around the Tauri commands of the backend (app/src-tauri/src/commands.rs).
+// Thin wrappers around the commands of the backend (app/src-tauri/src/commands.rs).
 
-import { invoke } from "@tauri-apps/api/core";
 import type { OpenedHome } from "./model";
+import { platform } from "./platform";
+
+const { invoke } = platform;
 
 export type AppInfo = { name: string; version: string };
 
@@ -20,6 +22,8 @@ export type LibraryInfo = {
   hidden: boolean;
   /** Its items can be changed (libraries in the user's library folders) */
   editable: boolean;
+  /** Changes with the file; only from a server, where it is part of the addresses */
+  version?: string;
 };
 
 export type CatalogItem = {
@@ -159,26 +163,45 @@ export function currentCatalogDrag(): {
   return catalogDrag;
 }
 
-/** Base URL of the custom `msh` URI scheme (served as http://msh.localhost on Windows). */
-const MSH_BASE = "http://msh.localhost";
-
 function encodePath(path: string): string {
   return path.replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
 }
 
+/**
+ * On a server, what belongs to a home or a library has an address that changes with its
+ * content, so the browser can keep it for good.
+ */
+let docAddresses: { id: number; groups: Record<string, string> } | null = null;
+let libraryVersions = new Map<number, string>();
+
+/** Sets the addresses of the contents of the open home (`OpenedHome.resources`). */
+export function setDocAddresses(id: number, groups: Record<string, string> | undefined): void {
+  docAddresses = groups ? { id, groups } : null;
+}
+
+export function setLibraryVersions(libraries: Pick<LibraryInfo, "index" | "version">[]): void {
+  libraryVersions = new Map(
+    libraries.flatMap((l) => (l.version ? [[l.index, l.version] as const] : [])),
+  );
+}
+
 /** URL of a resource inside an opened home (falls back to the libraries). */
 export function docResourceUrl(docId: number, entry: string): string {
-  return `${MSH_BASE}/doc/${docId}/${encodePath(entry)}`;
+  const group = entry.replace(/^\/+/, "").split("/")[0];
+  const address = docAddresses?.id === docId ? docAddresses.groups[group] : undefined;
+  return `${platform.resourceBase}/doc/${address ?? docId}/${encodePath(entry)}`;
 }
 
 /** URL of a file of a model staged for the import preview. */
 export function stageResourceUrl(stage: number, entry: string): string {
-  return `${MSH_BASE}/stage/${stage}/${encodePath(entry)}`;
+  return `${platform.resourceBase}/stage/${stage}/${encodePath(entry)}`;
 }
 
 /** URL of a resource inside a library file. */
 export function libResourceUrl(library: number, entry: string): string {
-  return `${MSH_BASE}/lib/${library}/${encodePath(entry)}`;
+  const version = libraryVersions.get(library);
+  const key = version ? `${library}-${version}` : library;
+  return `${platform.resourceBase}/lib/${key}/${encodePath(entry)}`;
 }
 
 /** A copy of an unsaved home written by autosave (see app/src-tauri/src/autosave.rs). */

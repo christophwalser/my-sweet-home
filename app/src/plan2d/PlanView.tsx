@@ -879,6 +879,8 @@ export default function PlanView() {
 
   /** The plan was too small to fit the home into it; done when it has a size again */
   const fitWhenShown = useRef(false);
+  /** The canvas has the size of the plan (not in a tab that was opened in the background) */
+  const sized = useRef(false);
   const fit = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || !input) return;
@@ -889,7 +891,7 @@ export default function PlanView() {
     const h = Math.max(b[3] - b[1], 100);
     // A plan that is collapsed (only the 3D view shown) has no room to fit into: the scale
     // would be negative. It is fitted when it is shown again.
-    if (canvas.width <= 2 * margin + 20 || canvas.height <= 2 * margin + 20) {
+    if (!sized.current || canvas.width <= 2 * margin + 20 || canvas.height <= 2 * margin + 20) {
       fitWhenShown.current = true;
       return;
     }
@@ -921,6 +923,7 @@ export default function PlanView() {
     const ro = new ResizeObserver(() => {
       canvas.width = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio));
       canvas.height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));
+      sized.current = true;
       if (fitWhenShown.current) refitRef.current();
       else drawRef.current();
     });

@@ -2,8 +2,6 @@
 // keyboard shortcuts and the command search (Ctrl+K). The actions themselves run commands
 // of the msh-core registry, so UI, CLI and MCP stay equivalent.
 
-import { getAllWebviewWindows, getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
 import { errorText } from "../errorText";
 import { t } from "../i18n";
@@ -20,12 +18,15 @@ import { isRoof } from "../plan2d/roof";
 import { addRoof, startRoofRectangle } from "../plan2d/roofTool";
 import { startOpening, startStair } from "../plan2d/stairTool";
 import { startWallOpening } from "../plan2d/wallOpeningTool";
+import { type Platform, platform } from "../platform";
 import { newHomeParams, prefs, usePreferences } from "../preferences";
 import { clearRecentHomes, recentHomes, recentLabel, removeRecentHome } from "../recentHomes";
-import { type Tool, useStore, VISITOR_ID } from "../store";
+import { syncCameras, type Tool, useStore, VISITOR_ID } from "../store";
 import { LEVELS_3D_OPTIONS, levels3dMode } from "../view3d/levels3d";
 import { STANDARD_VIEWS, standardViewLabel } from "../view3d/standardViews";
 import { view3dAction } from "../view3d/view3dBridge";
+import { discardChanges, downloadHome } from "../web/homeActions";
+import { useSession } from "../web/session";
 import { askConfirm, tell } from "./ask";
 import type { IconName } from "./Icon";
 import { keyTarget, modalOpen } from "./keyTarget";
@@ -33,6 +34,8 @@ import { planActions } from "./planBridge";
 import { type ToolKeyState, toolForDigit, toolForLetter, toolShortcut } from "./toolKeys";
 import { type DialogName, isDark, useUi } from "./uiStore";
 import { stepLabel } from "./undoLabels";
+
+type Need = keyof Platform["can"];
 
 export type Command = {
   id: string;
@@ -46,6 +49,8 @@ export type Command = {
   hint?: string;
   /** Extra words the command search matches */
   keywords?: string;
+  /** What the program must be able to do here; without it the command is not offered */
+  needs?: Need;
   enabled?: () => boolean;
   checked?: () => boolean;
   run: () => void | Promise<void>;
@@ -55,7 +60,13 @@ export type MenuEntry =
   | { kind: "command"; command: Command }
   | { kind: "separator" }
   | { kind: "heading"; label: string }
-  | { kind: "submenu"; label: string; icon?: IconName; entries: () => MenuEntry[] };
+  | {
+      kind: "submenu";
+      label: string;
+      icon?: IconName;
+      needs?: Need;
+      entries: () => MenuEntry[];
+    };
 
 export type Menu = { label: string; entries: () => MenuEntry[] };
 
@@ -122,14 +133,13 @@ export function isUntouched(): boolean {
 // ---------------------------------------------------------------- actions
 
 export async function chooseFile(): Promise<void> {
-  const path = await open({
-    multiple: false,
+  const path = await platform.openFile({
     filters: [
       { name: "Sweet Home 3D", extensions: ["sh3d"] },
       { name: "Home.xml", extensions: ["xml"] },
     ],
   });
-  if (typeof path !== "string") return;
+  if (!path) return;
   await openFile(path);
 }
 
@@ -180,6 +190,20 @@ function recentEntries(): MenuEntry[] {
 export function newHome(): void {
   if (isUntouched()) void run("home_new", newHomeParams());
   else void api.newWindow();
+}
+
+/** The home of this page on the server. */
+function serverHome() {
+  const name = useSession.getState().home;
+  if (name === null) throw new Error("no home is open");
+  return { name, unsaved: !!store().opened?.modified };
+}
+
+async function download(): Promise<void> {
+  const home = serverHome();
+  // For "Save first"; a saved home stays as it is
+  if (home.unsaved) await syncCameras();
+  await downloadHome(home.name);
 }
 
 /** Chooses a plan tool; tools that create base plan elements unlock the base plan. */
@@ -308,7 +332,7 @@ async function about(): Promise<void> {
 
 async function exitApp(): Promise<void> {
   // Each window asks to save its changes before it closes
-  for (const w of await getAllWebviewWindows()) await w.close();
+  await platform.closeAllWindows();
 }
 
 // ---------------------------------------------------------------- definitions
@@ -345,10 +369,26 @@ const toolCommand = (
   run: () => chooseTool(tool),
 });
 
+const onServer = platform.can.server;
+
 const LIST: Command[] = [
   // File
-  { id: "file.new", label: t("New window"), icon: "new", shortcut: "Ctrl+N", run: newHome },
-  { id: "file.open", label: t("Open…"), icon: "open", shortcut: "Ctrl+O", run: chooseFile },
+  {
+    id: "file.new",
+    label: t("New window"),
+    icon: "new",
+    // Browsers keep Ctrl+N for themselves
+    shortcut: onServer ? "Alt+N" : "Ctrl+N",
+    run: onServer ? () => void window.open("/", "_blank") : newHome,
+  },
+  {
+    id: "file.open",
+    label: t("Open…"),
+    icon: "open",
+    shortcut: "Ctrl+O",
+    // The list of homes; nothing gets lost, the server keeps unsaved changes
+    run: onServer ? () => window.location.assign("/") : chooseFile,
+  },
   {
     id: "file.save",
     label: t("Save"),
@@ -366,8 +406,28 @@ const LIST: Command[] = [
     run: () => store().save(true),
   },
   {
+    id: "file.download",
+    label: t("Download"),
+    icon: "import",
+    hint: t("Get the home as a file (.sh3d) for this computer"),
+    needs: "server",
+    enabled: hasHome,
+    run: download,
+  },
+  {
+    id: "file.discard",
+    label: t("Discard changes…"),
+    icon: "undo",
+    hint: t("Go back to the home as it was saved last"),
+    keywords: "revert reset",
+    needs: "server",
+    enabled: () => !!store().opened?.modified,
+    run: async () => void (await discardChanges(serverHome().name)),
+  },
+  {
     id: "file.print",
     label: t("Print / export…"),
+    needs: "files",
     icon: "print",
     shortcut: "Ctrl+P",
     hint: t(
@@ -388,11 +448,19 @@ const LIST: Command[] = [
   {
     id: "file.close",
     label: t("Close window"),
+    needs: "windows",
     icon: "close",
     shortcut: "Ctrl+W",
-    run: () => getCurrentWebviewWindow().close(),
+    run: () => platform.closeWindow(),
   },
-  { id: "file.exit", label: t("Exit"), icon: "exit", keywords: "quit", run: exitApp },
+  {
+    id: "file.exit",
+    label: t("Exit"),
+    needs: "windows",
+    icon: "exit",
+    keywords: "quit",
+    run: exitApp,
+  },
   // Edit
   {
     id: "edit.undo",
@@ -711,6 +779,7 @@ const LIST: Command[] = [
   {
     id: "plan.backgroundImport",
     label: t("Import background image…"),
+    needs: "files",
     icon: "background",
     keywords: "floor plan pdf scan",
     enabled: hasHome,
@@ -913,6 +982,7 @@ const LIST: Command[] = [
   {
     id: "furniture.import",
     label: t("Import into the library…"),
+    needs: "files",
     icon: "import",
     hint: t("Import 3D models, textures, libraries, online items or furniture of the home"),
     keywords:
@@ -922,6 +992,7 @@ const LIST: Command[] = [
   {
     id: "furniture.libraries",
     label: t("Libraries…"),
+    needs: "files",
     icon: "library",
     hint: t("Edit furniture and texture libraries: items, categories, names"),
     keywords: "sh3f sh3t catalog edit category rename library editor",
@@ -1101,6 +1172,7 @@ const LIST: Command[] = [
   {
     id: "view3d.photo",
     label: t("Create photo…"),
+    needs: "files",
     icon: "photo",
     keywords: "render image picture",
     enabled: hasHome,
@@ -1109,6 +1181,7 @@ const LIST: Command[] = [
   {
     id: "view3d.video",
     label: t("Create video…"),
+    needs: "files",
     icon: "video",
     keywords: "movie animation",
     enabled: hasHome,
@@ -1117,6 +1190,7 @@ const LIST: Command[] = [
   {
     id: "view3d.detach",
     label: t("Open 3D view in own window"),
+    needs: "windows",
     icon: "detach",
     enabled: hasHome,
     checked: () => useUi.getState().detached,
@@ -1201,6 +1275,7 @@ const LIST: Command[] = [
     (percent): Command => ({
       id: `view.scale.${percent}`,
       label: `${percent} %`,
+      needs: "zoom",
       keywords: "zoom size font larger smaller scale",
       checked: () => usePreferences.getState().uiScale === percent,
       run: () => usePreferences.getState().update({ uiScale: percent }),
@@ -1244,17 +1319,27 @@ function levelParam(): Record<string, unknown> {
   return level ? { level: level.attrs.id } : {};
 }
 
-export const COMMANDS: ReadonlyMap<string, Command> = new Map(LIST.map((c) => [c.id, c]));
+const ALL = new Map(LIST.map((c) => [c.id, c]));
+
+/** Whether the program can run the command here at all (`isEnabled`: right now). */
+export function isAvailable({ needs }: { needs?: Need }): boolean {
+  return !needs || platform.can[needs];
+}
+
+/** The commands that are available here. */
+export const COMMANDS: ReadonlyMap<string, Command> = new Map(
+  [...ALL].filter(([, c]) => isAvailable(c)),
+);
 
 /** The command with this ID (throws for unknown IDs, which are programming errors). */
 export function command(id: string): Command {
-  const c = COMMANDS.get(id);
+  const c = ALL.get(id);
   if (!c) throw new Error(`unknown command '${id}'`);
   return c;
 }
 
 export function isEnabled(c: Command): boolean {
-  return c.enabled ? c.enabled() : true;
+  return isAvailable(c) && (c.enabled ? c.enabled() : true);
 }
 
 /** Runs a command if it is enabled; errors end up in the error bar. */
@@ -1300,16 +1385,24 @@ function levelEntries(): MenuEntry[] {
   }));
 }
 
-export const MENUS: Menu[] = [
+const ALL_MENUS: Menu[] = [
   {
     label: t("File"),
     entries: () => [
       cmd("file.new"),
       cmd("file.open"),
-      { kind: "submenu", label: t("Open recent"), icon: "open", entries: recentEntries },
+      {
+        kind: "submenu",
+        label: t("Open recent"),
+        icon: "open",
+        needs: "files",
+        entries: recentEntries,
+      },
       sep,
       cmd("file.save"),
       cmd("file.saveAs"),
+      cmd("file.download"),
+      cmd("file.discard"),
       sep,
       {
         kind: "submenu",
@@ -1538,6 +1631,33 @@ export const MENUS: Menu[] = [
   },
 ];
 
+/** The entries available here, without submenus and separators that are left over. */
+function offered(entries: MenuEntry[]): MenuEntry[] {
+  const kept = entries.flatMap((e): MenuEntry[] => {
+    if (e.kind === "command") return isAvailable(e.command) ? [e] : [];
+    if (e.kind !== "submenu") return [e];
+    if (!isAvailable(e)) return [];
+    const inside = () => offered(e.entries());
+    return inside().length > 0 ? [{ ...e, entries: inside }] : [];
+  });
+  const isLine = (e: MenuEntry | undefined) => e?.kind === "separator";
+  return kept.filter(
+    (e, i) =>
+      !isLine(e) ||
+      (i < kept.length - 1 && !isLine(kept[i + 1]) && !kept.slice(0, i).every(isLine)),
+  );
+}
+
+export const MENUS: Menu[] = ALL_MENUS.map(({ label, entries }) => ({
+  label,
+  entries: () => offered(entries()),
+}));
+
+/** Letters that commands use with Alt; the menu bar leaves them to these. */
+export const ALT_LETTERS = [...COMMANDS.values()].flatMap(
+  (c) => c.shortcut?.match(/^Alt\+([A-Z])$/)?.[1].toLowerCase() ?? [],
+);
+
 // ---------------------------------------------------------------- keyboard
 
 /** Normalized shortcut of a key event, e.g. "Ctrl+Shift+S", in the notation of `shortcut`. */
@@ -1563,15 +1683,19 @@ let toolKeys: ToolKeyState = null;
 /** Further shortcuts of commands: typed shortcut → shortcut shown in the menus. */
 const SHORTCUT_ALIASES: Record<string, string> = { "Ctrl+Shift+Z": "Ctrl+Y" };
 
+/** Keys a browser would use for the page itself: save, open or print it. */
+const KEYS_OF_THE_PAGE = ["Ctrl+S", "Ctrl+O", "Ctrl+P"];
+
 /**
  * Handles the global shortcuts of the commands. Shortcuts the plan view handles itself (with
  * the selection in mind) are left to it.
  */
 export function handleGlobalShortcut(e: KeyboardEvent): void {
+  const typed = eventShortcut(e);
+  if (onServer && KEYS_OF_THE_PAGE.includes(typed)) e.preventDefault();
   // A dialog takes all keys: no command may change the home behind it
   if (modalOpen()) return;
   const focus = keyTarget(e.target as HTMLElement);
-  const typed = eventShortcut(e);
   const shortcut = SHORTCUT_ALIASES[typed] ?? typed;
   // While typing only function keys and the command search apply
   if (focus === "text" && !/^F\d+$/.test(shortcut) && shortcut !== "Ctrl+K") return;
@@ -1603,7 +1727,7 @@ export function handleGlobalShortcut(e: KeyboardEvent): void {
     }
   }
   // Other plain letters and Del belong to the plan view (rotate, join, delete, ...)
-  if (!digit && !shortcut.includes("Ctrl+") && !/^F\d+$/.test(shortcut)) return;
+  if (!digit && !/^(Ctrl\+|Alt\+|F\d+$)/.test(shortcut)) return;
   for (const c of COMMANDS.values()) {
     if (c.shortcut === shortcut && !c.shortcutElsewhere) {
       e.preventDefault();

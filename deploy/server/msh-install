@@ -1,0 +1,87 @@
+#!/bin/sh
+# Installs a new version of the server from the package on standard input. Runs as root, called
+# by whoever has the key for updates (see setup.sh), so the package is not trusted: it may
+# bring the program and its page, nothing else. The program itself runs without rights.
+#
+# A version that does not answer is taken back.
+set -eu
+umask 022
+
+base=/srv/msh
+app=$base/app
+old=$base/app.old
+max_bytes=300000000
+wait=${MSH_WAIT:-20}
+
+# A lost connection must not stop the update half way
+trap '' HUP PIPE
+tell() {
+    echo "$1" >&2 || true
+}
+refuse() {
+    tell "msh-install: $1"
+    exit 1
+}
+
+exec 9> /run/lock/msh-install
+flock -n 9 || refuse "another update is running"
+
+new=$(mktemp -d "$base/.new.XXXXXX")
+trap 'rm -rf "$new"' EXIT
+
+# Who sends nothing must not keep the next update waiting
+timeout "${MSH_READ:-600}" head -c $((max_bytes + 1)) > "$new/package" || refuse "no package arrived"
+[ "$(stat -c %s "$new/package")" -le "$max_bytes" ] || refuse "the package is too large"
+
+# Unpacked by the user who sent it, into a folder that only holds the package
+mkdir "$new/app"
+chown msh-deploy "$new/app"
+chmod 755 "$new"
+chmod 644 "$new/package"
+unpack() {
+    runuser -u msh-deploy -- tar -C "$new/app" --no-same-owner --no-same-permissions "$@"
+}
+names=$(unpack -tzf "$new/package" 2>/dev/null) || refuse "this is no package"
+if printf '%s\n' "$names" | grep -Evq '^(msh-server|web/([A-Za-z0-9_-][A-Za-z0-9._-]*/?)*)$'; then
+    refuse "the package holds something else than msh-server and web/"
+fi
+unpack -xzf "$new/package" 2>/dev/null || refuse "the package cannot be unpacked"
+chown -hR root:root "$new/app"
+others=$(find "$new/app" \( ! -type f ! -type d \) -o \( -type f -links +1 \))
+[ -z "$others" ] || refuse "the package holds links or devices"
+[ -f "$new/app/msh-server" ] || refuse "the package has no msh-server"
+[ -f "$new/app/web/index.html" ] || refuse "the package has no web/index.html"
+chmod -R u=rwX,go=rX "$new/app"
+chmod 755 "$new/app/msh-server"
+
+port=$(sed -n 's/^MSH_PORT=//p' /etc/msh-server.env)
+answer() {
+    left=$wait
+    while [ "$left" -gt 0 ]; do
+        curl -fsS --max-time 2 "http://127.0.0.1:$port/api/health" 2>/dev/null && return 0
+        sleep 1
+        left=$((left - 1))
+    done
+    return 1
+}
+
+# Stopping writes the unsaved changes of the open homes to their recovery copies
+systemctl stop msh-server
+rm -rf "$old"
+[ ! -d "$app" ] || mv "$app" "$old"
+mv "$new/app" "$app"
+systemctl start msh-server || true
+if health=$(answer); then
+    tell "installed: $health"
+    exit 0
+fi
+
+tell "msh-install: the new version does not answer"
+journalctl -u msh-server -n 20 --no-pager >&2 || true
+systemctl stop msh-server || true
+rm -rf "$app"
+[ -d "$old" ] || refuse "there is no version to go back to"
+mv "$old" "$app"
+systemctl start msh-server
+health=$(answer) || refuse "the version before does not answer either"
+refuse "the version before runs again: $health"

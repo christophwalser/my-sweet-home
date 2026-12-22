@@ -2,12 +2,12 @@
 // the CLI and the MCP server can import them too); FBX and VRML have no reader there and are
 // converted here with the loaders of three.js into GLB, which msh-core turns into OBJ.
 
-import { join, tempDir } from "@tauri-apps/api/path";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { VRMLLoader } from "three/examples/jsm/loaders/VRMLLoader.js";
 import { api } from "../api";
+import { platform } from "../platform";
 
 /** Model files the furniture import accepts. */
 export const MODEL_EXTENSIONS = [
@@ -145,7 +145,7 @@ export async function prepareModel(path: string): Promise<string> {
     const scene = new THREE.Scene();
     scene.add(model);
     const glb = (await new GLTFExporter().parseAsync(scene, { binary: true })) as ArrayBuffer;
-    const target = await join(await tempDir(), `msh-import-${Date.now()}.glb`);
+    const target = await platform.tempFile(`msh-import-${Date.now()}.glb`);
     await api.saveFile(target, new Uint8Array(glb));
     return target;
   } finally {
@@ -155,10 +155,10 @@ export async function prepareModel(path: string): Promise<string> {
 
 /** Writes dropped files into a new temporary folder; returns their paths in that folder. */
 export async function saveDroppedFiles(files: File[]): Promise<string[]> {
-  const dir = await join(await tempDir(), `msh-drop-${Date.now()}`);
+  const dir = `msh-drop-${Date.now()}`;
   const paths: string[] = [];
   for (const f of files) {
-    const target = await join(dir, f.name);
+    const target = await platform.tempFile(dir, f.name);
     await api.saveFile(target, new Uint8Array(await f.arrayBuffer()));
     paths.push(target);
   }

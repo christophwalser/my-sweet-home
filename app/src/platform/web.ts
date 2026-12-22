@@ -1,0 +1,58 @@
+// The browser: commands and changes go through the connection to the server, everything else
+// is a request or not possible here.
+
+import { homes } from "../web/homes";
+import { execute, onServerEvent, useSession } from "../web/session";
+import type { Platform } from "./types";
+
+type Args = Record<string, unknown>;
+
+/** What the backend of the desktop app does and the browser does in another way. */
+const CALLS: Record<string, (args: Args) => unknown> = {
+  execute: ({ command, params }) => execute(String(command), params as Args),
+  current_home: () => {
+    const { home } = useSession.getState();
+    return home === null ? null : homes.load(home);
+  },
+  catalog_load: ({ lang }) => homes.catalog(String(lang)),
+  app_info: async () => ({ name: "My Sweet Home", version: (await homes.health()).version }),
+  // The server opens the home of the address and keeps copies of unsaved homes
+  startup_file: () => null,
+  startup_recovery: () => null,
+  recovery_list: () => [],
+  set_autosave_interval: () => null,
+};
+
+const missing = (what: string) => Promise.reject(`'${what}' is not available here`);
+
+export const web: Platform = {
+  kind: "web",
+  can: { files: false, windows: false, zoom: false, server: true },
+  windowLabel: "main",
+  clientId: () => useSession.getState().client,
+  invoke: async <T>(command: string, args: Args | Uint8Array = {}) => {
+    const call = CALLS[command] ?? (() => missing(command));
+    return (await call(args as Args)) as T;
+  },
+  resourceBase: "/res",
+  listen: async (event, handler) => onServerEvent(event, handler),
+  listenAll: async (event, handler) => onServerEvent(event, handler),
+  emitTo: async () => {},
+  setTitle: (title) => {
+    document.title = title;
+  },
+  setZoom: () => {},
+  bringToFront: async () => window.focus(),
+  closeWindow: async () => window.close(),
+  closeAllWindows: async () => window.close(),
+  // Nothing is lost: the server keeps unsaved changes
+  onCloseRequested: async () => () => {},
+  openWindow: () => {
+    throw new Error("'openWindow' is not available here");
+  },
+  findWindow: async () => null,
+  openFile: () => missing("openFile"),
+  openFiles: () => missing("openFiles"),
+  saveFile: () => missing("saveFile"),
+  tempFile: () => missing("tempFile"),
+};

@@ -20,6 +20,9 @@ msh-ipc = { path = "crates/msh-ipc" }
 msh-host = { path = "crates/msh-host" }
 tokio = { version = "1", features = ["net", "io-util", "sync", "time", "rt", "macros"] }
 schemars = "1.2"
+sha2 = "0.11"
+axum = { version = "0.8", features = ["ws"] }
+tower-http = { version = "0.7", features = ["fs", "compression-gzip"] }
 uuid = { version = "1.29", features = ["v4"] }
 resvg = "0.47"
 base64 = "0.23"
@@ -43,6 +46,14 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# The server in the browser version: an error in one command must not end it for all
+[profile.server]
+inherits = "release"
+panic = "unwind"
+# Links in parallel: an update should not take minutes to build
+codegen-units = 16
+lto = "thin"
 
 # Compression is slow without optimizations; keeps tests with large archives fast
 [profile.dev.package]

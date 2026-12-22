@@ -239,3 +239,136 @@ fn the_catalog_keeps_its_fields() {
         ["centerCm", "files", "id", "main", "sizeCm", "unitCm"]
     );
 }
+
+/// Writes a home that uses the given files and opens it; returns the addresses of its content.
+fn open_shared(host: &Host, root: &Path, files: &[(&str, &[u8])]) -> Value {
+    let path = root.join("Haus.sh3d");
+    let mut doc = Document::default();
+    doc.file.contents = files
+        .iter()
+        .map(|(name, data)| ContentEntry {
+            name: (*name).into(),
+            data: data.to_vec(),
+        })
+        .collect();
+    doc.file.save(&path).unwrap();
+    host.close_doc("home:Haus");
+    host.open_file("home:Haus", &path, "Haus.sh3d").unwrap();
+    serde_json::to_value(host.current(Some("home:Haus")).unwrap()).unwrap()["resources"].clone()
+}
+
+fn shared() -> std::sync::Arc<Host> {
+    Host::new_shared(common::TestWindows::default())
+}
+
+const MODEL: [(&str, &[u8]); 3] = [
+    ("0", &PNG),
+    ("1/Stuhl.obj", b"mtllib Stuhl.mtl"),
+    ("1/Stuhl.mtl", b"newmtl a"),
+];
+
+#[test]
+fn addresses_follow_the_content() {
+    let Some(root) = isolated("addresses_follow_the_content") else {
+        return;
+    };
+    let host = shared();
+    let first = open_shared(&host, &root, &MODEL);
+    // One address for a folder, so the model finds the files next to it
+    assert_eq!(first.as_object().unwrap().len(), 2);
+    for (entry, group) in [("0", "0"), ("1/Stuhl.obj", "1"), ("1/Stuhl.mtl", "1")] {
+        let address = format!("/doc/{}/{entry}", first[group].as_str().unwrap());
+        let r = host.resource(&address).unwrap();
+        assert_eq!(r.cache_control, "public, max-age=31536000, immutable");
+        assert!(MODEL.iter().any(|(n, d)| *n == entry && *d == r.data));
+    }
+    // The same after opening the home again, also after a restart
+    assert_eq!(open_shared(&host, &root, &MODEL), first);
+    assert_eq!(open_shared(&shared(), &root, &MODEL), first);
+    // Changed files get another address, the others keep theirs
+    let mut changed = MODEL;
+    changed[2].1 = b"newmtl b";
+    let second = open_shared(&host, &root, &changed);
+    assert_eq!(second["0"], first["0"]);
+    assert_ne!(second["1"], first["1"]);
+    // The old content is not found under its address any more, and nothing else instead
+    let old = first["1"].as_str().unwrap();
+    assert!(host.resource(&format!("/doc/{old}/1/Stuhl.mtl")).is_none());
+    let new = second["1"].as_str().unwrap();
+    assert!(host.resource(&format!("/doc/{new}/0")).is_none());
+}
+
+#[test]
+fn addresses_of_new_content_come_with_the_change() {
+    let Some(root) = isolated("addresses_of_new_content_come_with_the_change") else {
+        return;
+    };
+    let windows = common::TestWindows::default();
+    let host = Host::new_shared(windows.clone());
+    let path = root.join("Haus.sh3d");
+    Document::default().file.save(&path).unwrap();
+    host.open_file("home:Haus", &path, "Haus.sh3d").unwrap();
+    let execute = |command: &str, params: Value| {
+        host.execute_as("home:Haus", None, command, params).unwrap();
+        windows.take().pop().unwrap().payload
+    };
+    let wall = json!({ "x_start": 0, "y_start": 0, "x_end": 300, "y_end": 0 });
+    assert!(execute("wall_add", wall.clone()).get("resources").is_none());
+    let image = json!({
+        "image_base64": one_pixel(), "scale_distance": 100,
+        "x_start": 0, "y_start": 0, "x_end": 1, "y_end": 0,
+    });
+    let patch = execute("background_image_set", image);
+    let resources = patch["resources"].as_object().unwrap();
+    assert_eq!(resources.len(), 1);
+    let (entry, address) = resources.iter().next().unwrap();
+    let address = format!("/doc/{}/{entry}", address.as_str().unwrap());
+    assert_eq!(host.resource(&address).unwrap().content_type, "image/png");
+    assert!(execute("wall_add", wall).get("resources").is_none());
+}
+
+/// A PNG of one pixel as base64.
+fn one_pixel() -> &'static str {
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+}
+
+#[test]
+fn a_replaced_library_gets_another_version() {
+    let Some(root) = isolated("a_replaced_library_gets_another_version") else {
+        return;
+    };
+    let host = shared();
+    let path = library(&host, &root, "Shop", "Shelf");
+    let address = |c: &Value| {
+        let l = &c["libraries"][0];
+        let icon = c["items"][0]["icon"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches('/')
+            .to_owned();
+        format!(
+            "/lib/{}-{}/{icon}",
+            l["index"],
+            l["version"].as_str().unwrap()
+        )
+    };
+    let before = address(&catalog(&host, &path));
+    let r = host.resource(&before).unwrap();
+    assert_eq!(r.cache_control, "public, max-age=31536000, immutable");
+    assert_eq!(address(&catalog(&host, &path)), before);
+    // Copied to the server by hand while it runs
+    let other = root.join("other.sh3f");
+    std::fs::copy(&path, &other).unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&other)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
+        .unwrap();
+    let added = path.with_file_name("Added.sh3f");
+    std::fs::rename(&other, &added).unwrap();
+    let after = catalog(&host, &added);
+    assert_eq!(after["items"][0]["name"], "Shelf");
+    assert_ne!(address(&after), before);
+    assert!(host.resource("/lib/0-0000000000000000/x").is_none());
+}

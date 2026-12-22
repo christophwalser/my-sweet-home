@@ -12,9 +12,19 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Folder name of My Sweet Home, the identifier of the desktop app.
 const APP: &str = "ch.mysweethome.app";
+
+/// Folder given by the program instead of `MSH_DATA_DIR`.
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Puts all folders below one, like `MSH_DATA_DIR`. For the start of a program: the first call
+/// counts.
+pub fn set_data_dir(dir: PathBuf) {
+    let _ = DATA_DIR.set(dir);
+}
 
 /// Settings and recovery copies of My Sweet Home.
 pub fn data_dir() -> Option<PathBuf> {
@@ -62,7 +72,10 @@ struct Folders {
 
 fn current() -> Folders {
     let os = if cfg!(windows) { Os::Windows } else { Os::Unix };
-    resolve(os, |name| std::env::var_os(name))
+    resolve(os, |name| match (name, DATA_DIR.get()) {
+        ("MSH_DATA_DIR", Some(dir)) => Some(dir.into()),
+        _ => std::env::var_os(name),
+    })
 }
 
 /// The folders of a system with the given environment variables.

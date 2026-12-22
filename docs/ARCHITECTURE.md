@@ -37,7 +37,7 @@ Store libraries (`…\WindowsApps\eTeks.SweetHome3D_7.9.27.0_x86__…\Sweet Home
 | D1 | Technology | Rewrite: **Rust core + Tauri 2 + TypeScript/React + three.js (WebGPU, WebGL2 fallback)** |
 | D2 | AI control | **MCP server** (no built-in chat) + **CLI** |
 | D3 | Distribution | Open source on GitHub (decided 2026-11-11). Libraries are **never embedded in the repository or the release artifacts**; they are loaded from configurable folders, imported or downloaded through the online catalog. |
-| D4 | Platform | The desktop app runs on **Windows 11** only (WebView2 is preinstalled); core, CLI and the coming server also on Linux (x86-64) |
+| D4 | Platform | The desktop app runs on **Windows 11** only (WebView2 is preinstalled); core, CLI and the server of the browser version also on Linux (x86-64) |
 | D5 | Code license | Porting algorithms from the Java code (wall geometry, format details) creates a derivative work of Sweet Home 3D (GPL v2 or later). My Sweet Home is licensed **GPL-3.0-or-later** (decided 2026-11-11): dependencies licensed only under Apache-2.0 are compatible with GPL v3 but not with GPL v2. See `LICENSE` and `NOTICE.md`. |
 | D6 | Language | Chat with the user in German; code, comments, docs, commits and UI strings in English (see `CLAUDE.md`). |
 
@@ -84,13 +84,42 @@ running commands and telling the windows what changed, the shared clipboard, rec
 models and textures, the catalog, and requests only a window can answer (images of the 3D
 view). It does not know Tauri: windows are reached through the trait `Windows`, whose events are
 JSON text. The desktop app implements it with its WebView windows and adds what belongs to a
-desktop program (native windows, dialogs, the `msh` URL scheme, the named pipe). A server
-with browsers as windows comes next (`docs/superpowers/specs/2026-12-20-online-version-design.md`).
+desktop program (native windows, dialogs, the `msh` URL scheme, the named pipe); the server
+implements it with browsers.
 
 All folders that depend on the operating system come from `msh_catalog::folders`.
 `MSH_DATA_DIR` puts them into one folder: `libraries/`, `settings/catalog.json`, `recovery/`.
 What the WebView and Tauri keep themselves is not affected: preferences, layout and the list of
 recent homes (browser storage) and window positions stay in the profile of the user.
+
+### 4.1b Browser version (`msh-server`)
+
+The same user interface in the browser, for one household: homes live on a small server in the
+own network, a laptop edits them. Design and stages:
+`docs/superpowers/specs/2026-12-20-online-version-design.md`; installation:
+`deploy/server/SETUP.md`.
+
+- **No login.** Whoever reaches the page may change everything, so it must stay in the own
+  network. The server accepts connections of the reverse proxy only (`--client`), answers to its
+  own name only (`Host`) and takes changes from its own page only (`Origin`).
+- `folders` keeps the homes as `.sh3d` files (`homes/`, one previous version in `backup/`,
+  unsaved changes in `recovery/`, `libraries/`); names are checked, never paths. `hub` keeps the
+  open homes: all browsers with the same home share one document and one undo history, get each
+  change through their own queue, and the update always comes before the answer to the command.
+  `web` is HTTP (list, upload, download, resources by content) and the WebSocket.
+- An error in the middle of a command can leave the open homes damaged. The server then ends,
+  systemd starts it again, and the browsers come back with the recovery copies (written every
+  minute).
+- A home nobody looks at is unloaded after 30 minutes; its unsaved changes stay as a recovery
+  copy, as when the server stops. The undo history does not survive this.
+- The frontend has one module `platform` with two implementations: `desktop` (Tauri) and `web`
+  (WebSocket). `platform.can` says what there is; commands name what they need, and what is not
+  there is not offered. The start page (`app/src/web`) lists the homes.
+- The page is installable. Its service worker keeps no homes and no program, only the page that
+  says the server cannot be reached.
+- `scripts/build-server.ps1` builds the Linux package in Docker, `scripts/deploy-server.ps1`
+  installs it through an SSH key that can start `deploy/server/msh-install` and nothing else. It
+  checks the package and takes a version back that does not answer (`deploy/server/test.sh`).
 
 ### 4.2 Operating modes of CLI and MCP
 

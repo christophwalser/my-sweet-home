@@ -1,5 +1,3 @@
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useRef, useState } from "react";
 import { api, docResourceUrl, TOP_VIEWS_EVENT } from "./api";
 import CatalogPanel from "./catalog/CatalogPanel";
@@ -28,6 +26,7 @@ import ContextMenu from "./plan2d/ContextMenu";
 import PlanView from "./plan2d/PlanView";
 import StatusBar from "./plan2d/StatusBar";
 import { collectTopViews } from "./plan2d/topView";
+import { platform } from "./platform";
 import { addRecentHome } from "./recentHomes";
 import { applyHome, subscribeToHomeChanges, useStore } from "./store";
 import AskDialog from "./ui/AskDialog";
@@ -47,6 +46,7 @@ import TransformDialog from "./ui/TransformDialog";
 import { initTheme, useUi } from "./ui/uiStore";
 import { formatPrecise } from "./units";
 import View3D from "./view3d/View3D";
+import { ServerHint } from "./web/ServerStatus";
 import "./App.css";
 import { errorText } from "./errorText";
 import { followLanguage, formatDateTime, t } from "./i18n";
@@ -149,9 +149,7 @@ export default function App() {
   // view and all texts scale together
   const uiScale = usePreferences((s) => s.uiScale);
   useEffect(() => {
-    void getCurrentWebview()
-      .setZoom(uiScale / 100)
-      .catch(() => {});
+    platform.setZoom(uiScale / 100);
   }, [uiScale]);
 
   // Preferences: changes from other windows, autosave interval, wall side colors
@@ -183,6 +181,11 @@ export default function App() {
   useEffect(() => {
     // Changes from the UI, the CLI (--live) and the MCP server arrive as events
     const unsubscribe = subscribeToHomeChanges();
+    const stop = () => {
+      void unsubscribe.then((off) => off());
+    };
+    // In the browser the connection brings the home of the address (web/Editor.tsx)
+    if (platform.kind === "web") return stop;
     // After a reload the backend may already have a home open
     api
       .currentHome()
@@ -204,27 +207,25 @@ export default function App() {
         }
         // The first window offers the homes left unsaved by a crash; a new window gets an
         // empty home to work on
-        if (getCurrentWebviewWindow().label === "main") await offerRecovery();
+        if (platform.windowLabel === "main") await offerRecovery();
         else if (!useStore.getState().opened) await run("home_new", newHomeParams());
       })
       .catch((e) => useStore.setState({ error: errorText(e) }));
-    return () => {
-      void unsubscribe.then((off) => off());
-    };
+    return stop;
   }, [openHome, run]);
 
   // Views of the furniture from above for exports from the CLI or MCP server (live control)
   useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().listen<{ requestId: number }>(
+    const unlisten = platform.listen<{ requestId: number }>(
       TOP_VIEWS_EVENT,
-      async (e) => {
+      async ({ requestId }) => {
         try {
           const opened = useStore.getState().opened;
           if (!opened) throw new Error("no home is open");
           const views = await collectTopViews(opened.home, opened.id);
-          await api.captureResult(e.payload.requestId, JSON.stringify(views), null);
+          await api.captureResult(requestId, JSON.stringify(views), null);
         } catch (err) {
-          await api.captureResult(e.payload.requestId, null, String(err));
+          await api.captureResult(requestId, null, String(err));
         }
       },
     );
@@ -265,7 +266,7 @@ export default function App() {
     ? `${homeTitle(opened.home.attrs.name, opened.path)}${opened.modified ? " *" : ""} - My Sweet Home`
     : "My Sweet Home";
   useEffect(() => {
-    void getCurrentWebviewWindow().setTitle(windowTitle);
+    platform.setTitle(windowTitle);
   }, [windowTitle]);
 
   // Every home file opened or saved (also under another name) goes to the top of "Open recent"
@@ -276,13 +277,11 @@ export default function App() {
 
   // Closing a window with unsaved changes asks whether to save them
   useEffect(() => {
-    const off = getCurrentWebviewWindow().onCloseRequested(async (event) => {
+    const off = platform.onCloseRequested(async () => {
       const current = useStore.getState().opened;
-      if (!current?.modified) return;
+      if (!current?.modified) return true;
       // Closed from the task bar the window may be behind others or minimized
-      const window = getCurrentWebviewWindow();
-      await window.unminimize().catch(() => {});
-      await window.setFocus().catch(() => {});
+      await platform.bringToFront();
       const answer = await askChoice({
         title: t('Save the changes of "{v0}" before closing?', {
           v0: homeTitle(current.home.attrs.name, current.path),
@@ -296,10 +295,9 @@ export default function App() {
       if (answer === "save") {
         await useStore.getState().save();
         // Saving was cancelled or failed: keep the window
-        if (useStore.getState().opened?.modified) event.preventDefault();
-      } else if (answer !== "discard") {
-        event.preventDefault();
+        return !useStore.getState().opened?.modified;
       }
+      return answer === "discard";
     });
     return () => {
       void off.then((f) => f());
@@ -528,7 +526,8 @@ export default function App() {
             </div>
           )}
           {opened && <StatusBar />}
-          {!opened && !loading && (
+          {!opened && platform.can.server && <ServerHint />}
+          {!opened && !loading && !platform.can.server && (
             <div className="empty-hint">
               <p>{t("Open a Sweet Home 3D project (.sh3d) to get started.")}</p>
               <button type="button" onClick={() => void chooseFile()}>
@@ -591,11 +590,13 @@ export default function App() {
                   icon="collapsedown"
                   onClick={() => setLayout({ maximized: "plan" })}
                 />
-                <PaneButton
-                  label={t("Open the 3D view in a separate window")}
-                  icon="detach"
-                  onClick={detach3D}
-                />
+                {platform.can.windows && (
+                  <PaneButton
+                    label={t("Open the 3D view in a separate window")}
+                    icon="detach"
+                    onClick={detach3D}
+                  />
+                )}
               </span>
             </>
           )}

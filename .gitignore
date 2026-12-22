@@ -1,5 +1,6 @@
 # Rust
 /target/
+/target-linux/
 
 # Node / Frontend
 node_modules/
@@ -31,3 +32,6 @@ Thumbs.db
 
 # Local AI agent state (CLAUDE.md in the root stays tracked)
 .claude/
+
+# Address and key of the own server (scripts/deploy-server.ps1)
+/deploy/server/local.json

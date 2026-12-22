@@ -2,6 +2,7 @@
 
 use crate::catalog::CatalogIndex;
 use crate::model_package::{collect, placeholder_icon};
+use crate::paths::{InputPath, LibraryPath};
 use crate::registry::{CommandError, Registry};
 use base64::Engine;
 use msh_catalog::CatalogKind;
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 #[derive(Deserialize, JsonSchema)]
 struct TextureImportParams {
     /// Image file (JPEG, PNG, BMP or GIF)
-    path: PathBuf,
+    path: InputPath,
     /// Name in the catalog (default: the file name)
     name: Option<String>,
     /// Catalog category (default "My textures")
@@ -28,7 +29,7 @@ struct TextureImportParams {
     height: Option<f32>,
     creator: Option<String>,
     /// Target library (default: the user's own "My textures"); see library_list
-    library: Option<PathBuf>,
+    library: Option<LibraryPath>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -38,7 +39,7 @@ struct FurnitureImportParams {
     /// XYZ (lines "east north height") or ASC (Esri ASCII grid), in meters. Formats other than
     /// OBJ, DAE and 3DS are converted to OBJ (FBX and VRML are converted by the app's import
     /// dialog).
-    model_path: PathBuf,
+    model_path: InputPath,
     /// Unit of the coordinates of the model: "mm", "cm", "m", "in" or "ft". Default: what the
     /// format says (glTF, XYZ and ASC meters, STL and 3MF millimeters), else a guess from the
     /// size (meters for models smaller than 10 units, else centimeters)
@@ -71,13 +72,16 @@ struct FurnitureImportParams {
     icon_png_base64: Option<String>,
     creator: Option<String>,
     /// Target library (default: the user's own "My furniture"); see library_list
-    library: Option<PathBuf>,
+    library: Option<LibraryPath>,
 }
 
 /// The library an import goes to: the given one (it must be editable) or the user's own.
-fn target_library(library: Option<PathBuf>, kind: CatalogKind) -> Result<PathBuf, CommandError> {
+fn target_library(
+    library: Option<LibraryPath>,
+    kind: CatalogKind,
+) -> Result<PathBuf, CommandError> {
     match library {
-        Some(p) if is_editable(&p) => Ok(p),
+        Some(p) if is_editable(&p) => Ok(p.into()),
         Some(p) => Err(CommandError::failed(format!(
             "{} cannot be changed (only libraries in the user's library folders)",
             p.display()
@@ -245,8 +249,8 @@ pub(super) fn register(r: &mut Registry) {
          ceiling texture.",
         false,
         |_doc, p: TextureImportParams| {
-            let texture = crate::texture_formats::read_texture(Path::new(&p.path))
-                .map_err(CommandError::failed)?;
+            let texture =
+                crate::texture_formats::read_texture(&p.path).map_err(CommandError::failed)?;
             let width = p.width.unwrap_or(100.0);
             let height = p.height.unwrap_or(width);
             if width <= 0.0 || height <= 0.0 {

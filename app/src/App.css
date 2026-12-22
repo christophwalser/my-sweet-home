@@ -957,6 +957,24 @@ input[type="radio"]:focus-visible,
   flex: none;
 }
 
+.server-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  white-space: nowrap;
+}
+
+.server-status.lost {
+  background: var(--danger);
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .plan-status-position {
   margin-left: auto;
   color: var(--muted);

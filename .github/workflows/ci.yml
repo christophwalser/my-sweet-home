@@ -66,6 +66,10 @@ jobs:
         run: cargo clippy --workspace --exclude msh-app --all-targets --locked -- -D warnings
       - name: cargo test
         run: cargo test --workspace --exclude msh-app --locked --no-fail-fast
+      - name: Installation of the server
+        run: |
+          shellcheck deploy/server/setup.sh deploy/server/msh-install deploy/server/test.sh
+          docker run --rm -v "$PWD/deploy/server:/src:ro" debian:trixie-slim sh /src/test.sh
 
   frontend:
     name: Frontend (Biome, tsc, Vitest, i18n)

@@ -5,7 +5,9 @@
 //! parameter schema (JSON Schema, generated with `schemars`) is used to build
 //! CLI arguments and MCP tool definitions.
 
+use crate::access::{self, Access};
 use crate::document::Document;
+use crate::paths::PATH_KEY;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -40,6 +42,8 @@ pub struct CommandSpec {
     pub modifies: bool,
     /// `false` for changes of the view stored in the home (cameras) that are not undone
     pub undo: bool,
+    /// Who may run it over the network (`Desktop` for a command that is not listed)
+    pub access: Access,
     /// JSON Schema of the parameters (always an object schema)
     pub params_schema: Value,
     handler: Handler,
@@ -49,6 +53,17 @@ impl CommandSpec {
     /// Group and action, e.g. `("wall", "add")`.
     pub fn group_action(&self) -> (&'static str, &'static str) {
         self.name.split_once('_').unwrap_or((self.name, ""))
+    }
+
+    /// Names of the parameters that are paths of the file system (see `paths`).
+    pub fn path_params(&self) -> Vec<&str> {
+        self.params_schema["properties"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, schema)| schema.get(PATH_KEY).is_some())
+            .map(|(name, _)| name.as_str())
+            .collect()
     }
 }
 
@@ -115,6 +130,7 @@ impl Registry {
             description,
             modifies,
             undo,
+            access: access::of(name).unwrap_or(Access::Desktop),
             params_schema: schema,
             handler,
         });

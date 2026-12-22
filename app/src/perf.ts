@@ -3,14 +3,15 @@
 // (command in the core, new state sent to the window, plan and 3D view updated) and writes how
 // long every stage took to that file. Without the variable the marks cost one comparison.
 
-import { invoke } from "@tauri-apps/api/core";
 import { api } from "./api";
 import { useLayoutStore } from "./layout/layout";
 import { forEachPiece, type Home } from "./model";
 import { perfState as state } from "./perfMarks";
+import { platform } from "./platform";
 import { useStore } from "./store";
 import { waitForModels } from "./view3d/models";
 
+const { invoke } = platform;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 

@@ -22,6 +22,7 @@ import { language, t } from "../i18n";
 import Splitter from "../layout/Splitter";
 import { forEachPiece } from "../model";
 import ContextMenu, { type MenuItem } from "../plan2d/ContextMenu";
+import { platform } from "../platform";
 import { usePreferences } from "../preferences";
 import { useStore } from "../store";
 import { useUi } from "../ui/uiStore";
@@ -386,7 +387,8 @@ function CatalogPanel() {
       if ("action" in entry && entry.shortcut === shortcut && !entry.disabled) entry.action();
     }
   };
-  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+  const hasFiles = (e: React.DragEvent) =>
+    platform.can.files && e.dataTransfer.types.includes("Files");
   const onDrop = async (e: React.DragEvent) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
@@ -544,7 +546,11 @@ function CatalogPanel() {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false);
       }}
       onDrop={(e) => void onDrop(e)}
-      title={t("Drop 3D models, images or libraries here to import them")}
+      title={
+        platform.can.files
+          ? t("Drop 3D models, images or libraries here to import them")
+          : undefined
+      }
     >
       <div className="catalog-top" style={{ flex: `${split} 1 0` }}>
         <div className="catalog-header">
@@ -575,24 +581,28 @@ function CatalogPanel() {
             aria-label={t("Search catalog")}
           />
           <div className="catalog-tools">
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => useUi.getState().openDialog("libraries", `import:${kind}`)}
-              title={t(
-                "Import 3D models, textures, libraries, online items or furniture of the home",
-              )}
-            >
-              {t("Import…")}
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => useUi.getState().openDialog("libraries")}
-              title={t("Edit furniture and texture libraries: items, categories, names")}
-            >
-              {t("Libraries…")}
-            </button>
+            {platform.can.files && (
+              <>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => useUi.getState().openDialog("libraries", `import:${kind}`)}
+                  title={t(
+                    "Import 3D models, textures, libraries, online items or furniture of the home",
+                  )}
+                >
+                  {t("Import…")}
+                </button>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => useUi.getState().openDialog("libraries")}
+                  title={t("Edit furniture and texture libraries: items, categories, names")}
+                >
+                  {t("Libraries…")}
+                </button>
+              </>
+            )}
             <button
               type="button"
               className="link-button"

@@ -6,6 +6,7 @@ import { api, type CatalogData, type CatalogItem, type LibraryInfo } from "../ap
 import { errorText } from "../errorText";
 import { language, t } from "../i18n";
 import type { MenuItem } from "../plan2d/ContextMenu";
+import { platform } from "../platform";
 import { useStore } from "../store";
 import { askConfirm, askText } from "../ui/ask";
 import { useUi } from "../ui/uiStore";
@@ -194,7 +195,8 @@ export function itemMenu(
       action: ctx.favorite.toggle,
     });
   }
-  if (!lib) return entries;
+  // Libraries are edited where their files are
+  if (!lib || !platform.can.files) return entries;
   if (entries.length > 0) entries.push({ separator: true });
   return [...entries, ...itemsMenu([{ item, lib }], categories, ctx)];
 }

@@ -1,6 +1,5 @@
 // 3D view: WebGL renderer that only redraws when something changes.
 
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -18,10 +17,12 @@ import { forEachPiece, type Home, hiddenIn3d, type Piece } from "../model";
 import { perfMark, perfOn, perfScene } from "../perfMarks";
 import { isRoof } from "../plan2d/roof";
 import { isOpening, isWallOpening } from "../plan2d/stair";
+import { platform } from "../platform";
 import { usePreferences } from "../preferences";
 import { poseParams, useStore, type ViewMode } from "../store";
 import Icon from "../ui/Icon";
 import { useUi } from "../ui/uiStore";
+import { followView } from "../viewFollow";
 import { buildAnnotations } from "./annotations";
 import {
   buildGround,
@@ -183,7 +184,7 @@ function syncShadowMap(c: {
 }
 
 /** The view is shown in the separate 3D window (which has no tool bar). */
-const IN_OWN_WINDOW = getCurrentWebviewWindow().label.startsWith(VIEW3D_PREFIX);
+const IN_OWN_WINDOW = platform.windowLabel.startsWith(VIEW3D_PREFIX);
 
 export default function View3D() {
   const opened = useStore((s) => s.opened);
@@ -1340,6 +1341,7 @@ export default function View3D() {
     const c = ctx.current;
     if (!c || !opened) return;
     const P = poses.current;
+    const follow = opened.follow ?? followView(null, opened, true);
     const observer = viewMode === "observer";
     let modeChanged = modeRef.current !== viewMode;
     if (P.home !== opened.id) {
@@ -1347,7 +1349,7 @@ export default function View3D() {
       P.observer = null;
       P.aerial = null;
       P.seen = {};
-      P.moves = opened.cameraMoves;
+      P.moves = follow.moves;
       userMoved.current = false;
       modeChanged = true;
     } else if (modeChanged && modeRef.current) {
@@ -1362,23 +1364,12 @@ export default function View3D() {
 
     const role = observer ? "observerCamera" : "topCamera";
     const stored = opened.home.cameras.find((cam) => cam.attrs.role === role);
-    // Only the pose counts: the time (sun) and the lens (photo) do not move the view
-    const storedKey = stored
-      ? JSON.stringify([
-          stored.attrs.x,
-          stored.attrs.y,
-          stored.attrs.z,
-          stored.attrs.yaw,
-          stored.attrs.pitch,
-          stored.attrs.field_of_view,
-        ])
-      : "";
     // The stored camera was moved by a command (point of view, CLI, MCP), maybe to the
     // same place again, or changed when another home state was loaded
-    const moved = opened.cameraMoves !== P.moves;
-    P.moves = opened.cameraMoves;
-    const external = stored !== undefined && (moved || P.seen[role] !== storedKey);
-    P.seen[role] = storedKey;
+    const moved = follow.moves !== P.moves;
+    P.moves = follow.moves;
+    const external = stored !== undefined && (moved || P.seen[role] !== follow[role]);
+    P.seen[role] = follow[role];
     const local = observer ? P.observer : P.aerial;
 
     if (observer) {
@@ -1499,10 +1490,9 @@ export default function View3D() {
 
   // 3D screenshots requested by the CLI or MCP server (live control)
   useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().listen<{ requestId: number; mode: ViewMode | null }>(
+    const unlisten = platform.listen<{ requestId: number; mode: ViewMode | null }>(
       CAPTURE_EVENT,
-      async (e) => {
-        const { requestId, mode } = e.payload;
+      async ({ requestId, mode }) => {
         try {
           if (mode && mode !== useStore.getState().viewMode) {
             useStore.getState().setViewMode(mode);
@@ -1592,25 +1582,24 @@ export default function View3D() {
 
   // Videos requested by the CLI or the MCP server: path and settings of the home
   useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().listen<{
+    const unlisten = platform.listen<{
       requestId: number;
       width: number | null;
       height: number | null;
       frameRate: number | null;
       quality: VideoQuality;
       path: string;
-    }>(RENDER_VIDEO_EVENT, async (e) => {
-      const { requestId, quality, path } = e.payload;
+    }>(RENDER_VIDEO_EVENT, async ({ requestId, quality, path, ...asked }) => {
       try {
         const info = (await api.execute("camera_path_get")) as CameraPathInfo;
-        const width = even(e.payload.width ?? info.video.width);
+        const width = even(asked.width ?? info.video.width);
         const height = even(
-          e.payload.height ??
-            (e.payload.width
-              ? (e.payload.width * info.video.height) / info.video.width
+          asked.height ??
+            (asked.width
+              ? (asked.width * info.video.height) / info.video.width
               : info.video.height),
         );
-        const frameRate = e.payload.frameRate ?? info.video.frame_rate;
+        const frameRate = asked.frameRate ?? info.video.frame_rate;
         await waitForModels(60000);
         const job = startVideoRef.current(
           info.points.map(fromDegrees),
@@ -1645,14 +1634,13 @@ export default function View3D() {
 
   // Photos requested by the CLI or the MCP server
   useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().listen<{
+    const unlisten = platform.listen<{
       requestId: number;
       width: number;
       height: number;
       quality: PhotoQuality;
       path: string | null;
-    }>(RENDER_PHOTO_EVENT, async (e) => {
-      const { requestId, width, height, quality, path } = e.payload;
+    }>(RENDER_PHOTO_EVENT, async ({ requestId, width, height, quality, path }) => {
       try {
         await waitForModels(60000);
         const url = await startPhotoRef.current(width, height, quality, homeLens()).done;
@@ -1678,13 +1666,12 @@ export default function View3D() {
 
   // OBJ export requested by the export dialog, the CLI or the MCP server
   useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().listen<{
+    const unlisten = platform.listen<{
       requestId: number;
       path: string;
       format?: "obj" | "glb";
       unit?: ObjUnit;
-    }>(EXPORT_OBJ_EVENT, async (e) => {
-      const { requestId, path, format, unit } = e.payload;
+    }>(EXPORT_OBJ_EVENT, async ({ requestId, path, format, unit }) => {
       try {
         await waitForModels(60000);
         const c = ctx.current;

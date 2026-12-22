@@ -1,9 +1,11 @@
 //! A home that is open, and what its windows are told about it.
 
+use crate::addresses::Addresses;
 use msh_core::Document;
 use msh_core::patch::Derived;
 use msh_model::Home;
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Number of undo and redo steps the window lists.
@@ -24,6 +26,11 @@ pub struct ActiveDoc {
     pub recovery_key: String,
     /// Number of the state of the home the windows have (counts the updates sent)
     pub seq: u64,
+    /// Name shown instead of the path, for a home shared by browsers: they are not told where
+    /// the file lies
+    pub(crate) shown: Option<PathBuf>,
+    /// Addresses of the contents (shared homes only)
+    pub(crate) addresses: Option<Addresses>,
     /// The state sent last: the next update carries only what differs from it
     sent: Option<Sent>,
 }
@@ -45,13 +52,25 @@ impl ActiveDoc {
             autosaved: 0,
             recovery_key: uuid::Uuid::new_v4().to_string(),
             seq: 0,
+            shown: None,
+            addresses: None,
             sent: None,
         }
     }
 
+    /// The path as the windows are told it.
+    fn shown_path(&self) -> Option<PathBuf> {
+        self.shown.clone().or_else(|| self.doc.path.clone())
+    }
+
     /// What the windows need after a command: the changes since the state they have, or the
-    /// whole home if they have none of this home yet.
-    pub fn update(&mut self) -> HomeUpdate {
+    /// whole home if they have none of this home yet. `by`: the browser that ran the command.
+    pub fn update(&mut self, by: Option<&str>) -> HomeUpdate {
+        let by = by.map(str::to_owned);
+        let new_contents = self
+            .addresses
+            .as_mut()
+            .is_some_and(|a| a.follow(&self.doc.file.contents));
         let derived = Derived::of(self.doc.home());
         let base = self.seq;
         self.seq += 1;
@@ -60,7 +79,7 @@ impl ActiveDoc {
                 id: self.id,
                 base,
                 seq: self.seq,
-                path: self.doc.path.clone(),
+                path: self.shown_path(),
                 modified: self.doc.modified,
                 can_undo: self.doc.can_undo(),
                 can_redo: self.doc.can_redo(),
@@ -73,8 +92,13 @@ impl ActiveDoc {
                     &sent.derived,
                     &derived,
                 ),
+                resources: new_contents.then(|| self.resources()).flatten(),
+                by,
             })),
-            _ => HomeUpdate::Full(Box::new(HomeView::of(self))),
+            _ => HomeUpdate::Full(Box::new(HomeView {
+                by,
+                ..HomeView::of(self)
+            })),
         };
         self.sent = Some(Sent {
             id: self.id,
@@ -82,6 +106,20 @@ impl ActiveDoc {
             derived,
         });
         update
+    }
+
+    /// From now on updates carry only changes: the browsers of a shared home load the whole
+    /// home themselves.
+    pub(crate) fn whole_home_is_known(&mut self) {
+        self.sent = Some(Sent {
+            id: self.id,
+            home: self.doc.home().clone(),
+            derived: Derived::of(self.doc.home()),
+        });
+    }
+
+    fn resources(&self) -> Option<BTreeMap<String, String>> {
+        self.addresses.as_ref().map(|a| a.0.clone())
     }
 }
 
@@ -108,6 +146,12 @@ pub struct HomePatch {
     pub redo_history: Vec<String>,
     pub camera_moves: u32,
     pub changes: msh_core::patch::HomeChanges,
+    /// See `HomeView::resources`; only if contents were added or removed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<BTreeMap<String, String>>,
+    /// See `HomeView::by`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// Everything the frontend needs to display the home.
@@ -129,6 +173,13 @@ pub struct HomeView {
     pub camera_moves: u32,
     /// Number of this state: the next changes sent apply to it (see `HomePatch`)
     pub seq: u64,
+    /// Shared homes only: addresses of the contents by the first part of their names, used
+    /// instead of the number of the home (`/doc/{address}/{entry}`)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resources: Option<BTreeMap<String, String>>,
+    /// The browser whose command led to this state; only its own view follows the cameras
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 impl HomeView {
@@ -136,7 +187,7 @@ impl HomeView {
         let home = active.doc.home().clone();
         Self {
             id: active.id,
-            path: active.doc.path.clone(),
+            path: active.shown_path(),
             derived: Derived::of(&home),
             home,
             modified: active.doc.modified,
@@ -146,6 +197,8 @@ impl HomeView {
             redo_history: active.doc.redo_labels(HISTORY_SHOWN),
             camera_moves: active.camera_moves,
             seq: active.seq,
+            resources: active.resources(),
+            by: None,
         }
     }
 }

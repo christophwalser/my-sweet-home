@@ -37,6 +37,10 @@ Requirements: Windows 11, 64-bit (Windows 10 is expected to work but is not test
 is installed automatically if missing). The app does not run on macOS and
 Linux yet; on Linux the CLI can be built from the sources.
 
+**In the browser:** a small server for the home network shows and edits homes in the browser, e.g.
+on a laptop. It has no login and must never be reachable from the internet. Build and
+installation: [deploy/server/SETUP.md](deploy/server/SETUP.md).
+
 **Furniture and textures:** no libraries are bundled. My Sweet Home finds the libraries of an
 installed Sweet Home 3D (including the Microsoft Store version) automatically. Without it, use
 "Libraries…" to import `.sh3f` / `.sh3t` files, or the online catalog to download the free
@@ -274,6 +278,8 @@ claude mcp add my-sweet-home-live -- msh mcp --live
 | `docs/` | Architecture and decisions |
 | `crates/msh-ipc` | Live connection protocol and named pipe client |
 | `crates/msh-host` | Open homes and their windows, recovery, resources (without Tauri) |
+| `crates/msh-server` | Server of the browser version |
+| `deploy/server` | Installation and update of the server in a Debian container |
 
 ## Contributing
 

@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import CatalogFeedsPage from "./CatalogFeedsPage";
 import { LANGUAGES, type LanguageChoice, languageChoice, setLanguage, t } from "./i18n";
 import { DASH_STYLES, Field, WALL_PATTERNS } from "./panels/fields";
+import { platform } from "./platform";
 import { type Preferences, usePreferences } from "./preferences";
 import { useStore } from "./store";
 import { askConfirm } from "./ui/ask";
@@ -35,7 +36,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "tools", label: t("Tools") },
   { id: "new", label: t("New elements") },
   { id: "view3d", label: t("3D view") },
-  { id: "catalogs", label: t("Catalogs") },
+  ...(platform.can.files ? [{ id: "catalogs" as const, label: t("Catalogs") }] : []),
 ];
 
 /** Plan tools that can have a letter key, in the order of the tool bar. */
@@ -482,38 +483,45 @@ export default function PreferencesDialog({
                   options={LANGUAGES.map((l) => [l.id, l.id === "system" ? t(l.label) : l.label])}
                   onChange={setLanguage}
                 />
-                <Check
-                  label={t("Online catalogs")}
-                  hint={t(
-                    "Search and import free libraries, textures and models from the internet",
-                  )}
-                  checked={p.onlineSources}
-                  onChange={(onlineSources) => set({ onlineSources })}
-                />
+                {platform.can.files && (
+                  <Check
+                    label={t("Online catalogs")}
+                    hint={t(
+                      "Search and import free libraries, textures and models from the internet",
+                    )}
+                    checked={p.onlineSources}
+                    onChange={(onlineSources) => set({ onlineSources })}
+                  />
+                )}
                 <Check
                   label={t("Catalog preview")}
                   hint={t("Larger picture and details while pointing at furniture or textures")}
                   checked={p.catalogPreview}
                   onChange={(catalogPreview) => set({ catalogPreview })}
                 />
-                <Choice
-                  label={t("Autosave")}
-                  value={p.autosaveMinutes}
-                  options={[
-                    [0, t("Off")],
-                    [1, t("Every minute")],
-                    [5, t("Every 5 minutes")],
-                    [10, t("Every 10 minutes")],
-                    [15, t("Every 15 minutes")],
-                    [30, t("Every 30 minutes")],
-                  ]}
-                  onChange={(autosaveMinutes) => set({ autosaveMinutes })}
-                />
-                <p className="muted small">
-                  {t(
-                    "Autosave keeps copies of changed homes to recover them after a crash. Window sizes and positions are remembered.",
-                  )}
-                </p>
+                {/* A server keeps unsaved changes by itself */}
+                {!platform.can.server && (
+                  <>
+                    <Choice
+                      label={t("Autosave")}
+                      value={p.autosaveMinutes}
+                      options={[
+                        [0, t("Off")],
+                        [1, t("Every minute")],
+                        [5, t("Every 5 minutes")],
+                        [10, t("Every 10 minutes")],
+                        [15, t("Every 15 minutes")],
+                        [30, t("Every 30 minutes")],
+                      ]}
+                      onChange={(autosaveMinutes) => set({ autosaveMinutes })}
+                    />
+                    <p className="muted small">
+                      {t(
+                        "Autosave keeps copies of changed homes to recover them after a crash. Window sizes and positions are remembered.",
+                      )}
+                    </p>
+                  </>
+                )}
               </Group>
             )}
             {tab === "general" && (

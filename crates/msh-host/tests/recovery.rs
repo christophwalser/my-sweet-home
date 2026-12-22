@@ -60,6 +60,35 @@ fn a_copy_is_written_once_per_change() {
 }
 
 #[test]
+fn a_copy_is_never_half_written() {
+    let Some(root) = isolated("a_copy_is_never_half_written") else {
+        return;
+    };
+    let (host, _) = host();
+    add_wall(&host, Some("main"), 0.0);
+    host.save_recovery_copies();
+    // A second name of each file shows whether it is written over or replaced
+    let dir = root.join("recovery");
+    let before: Vec<_> = files(&root)
+        .iter()
+        .map(|name| {
+            let old = root.join(format!("old-{name}"));
+            std::fs::hard_link(dir.join(name), &old).unwrap();
+            std::fs::write(&old, "x").unwrap();
+            (name.clone(), old)
+        })
+        .collect();
+    assert_eq!(before.len(), 2);
+    add_wall(&host, Some("main"), 100.0);
+    host.save_recovery_copies();
+    for (name, old) in before {
+        assert_eq!(std::fs::read(old).unwrap(), b"x", "{name} is written over");
+        assert_ne!(std::fs::read(dir.join(name)).unwrap(), b"x");
+    }
+    assert_eq!(files(&root).len(), 2);
+}
+
+#[test]
 fn saving_and_closing_remove_the_copy() {
     let Some(root) = isolated("saving_and_closing_remove_the_copy") else {
         return;
@@ -212,4 +241,55 @@ fn keys_with_a_path_are_refused() {
     .unwrap();
     assert_eq!(host.recovery_list().len(), 0);
     assert!(victims.iter().all(|v| v.exists()));
+}
+
+#[test]
+fn a_failed_copy_is_tried_again() {
+    let Some(root) = isolated("a_failed_copy_is_tried_again") else {
+        return;
+    };
+    let in_the_way = root.join("recovery");
+    std::fs::write(&in_the_way, "").unwrap();
+    let (host, _) = host();
+    add_wall(&host, Some("main"), 0.0);
+    host.save_recovery_copies();
+    std::fs::remove_file(&in_the_way).unwrap();
+    host.save_recovery_copies();
+    assert_eq!(files(&root).len(), 2);
+}
+
+/// Else the next start would offer a state older than the saved home.
+#[test]
+fn saving_removes_a_copy_that_is_being_written() {
+    let Some(root) = isolated("saving_removes_a_copy_that_is_being_written") else {
+        return;
+    };
+    let (host, _) = host();
+    let path = root.join("saved.sh3d");
+    // Copies of the saved home; those of the other homes stay
+    let copies = || {
+        files(&root)
+            .into_iter()
+            .filter(|f| f.ends_with(".json"))
+            .filter_map(|f| std::fs::read_to_string(root.join("recovery").join(f)).ok())
+            .filter(|text| text.contains("saved.sh3d"))
+            .count()
+    };
+    add_wall(&host, Some("main"), 0.0);
+    save(&host, "main", &path);
+    let mut left_behind = 0;
+    for i in 1..=30 {
+        // Writing the copies of the other homes takes a while
+        for other in ["home-2", "home-3", "home-4", "home-5"] {
+            add_wall(&host, Some(other), f64::from(i));
+        }
+        add_wall(&host, Some("main"), f64::from(i));
+        std::thread::scope(|s| {
+            s.spawn(|| host.save_recovery_copies());
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            save(&host, "main", &path);
+        });
+        left_behind += copies();
+    }
+    assert_eq!(left_behind, 0);
 }

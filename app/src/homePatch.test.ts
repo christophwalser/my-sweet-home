@@ -126,6 +126,17 @@ describe("applyPatch", () => {
     expect(next?.home.walls).toBe(opened.home.walls);
   });
 
+  it("keeps the addresses of the contents until they change", () => {
+    const shared = { ...opened, resources: { "1": "h1" }, by: "a" };
+    const next = applyPatch(shared, { ...patch({}), by: "b" });
+    expect(next?.resources).toBe(shared.resources);
+    expect(next?.by).toBe("b");
+    const resources = { "1": "h1", "2": "h2" };
+    expect(applyPatch(shared, { ...patch({}), resources })?.resources).toBe(resources);
+    // A change nobody made in a browser
+    expect(applyPatch(shared, patch({}))?.by).toBeUndefined();
+  });
+
   it("refuses changes for another home or another state", () => {
     expect(applyPatch(opened, { ...patch({}), id: 2 })).toBeNull();
     expect(applyPatch(opened, { ...patch({}), base: 3 })).toBeNull();

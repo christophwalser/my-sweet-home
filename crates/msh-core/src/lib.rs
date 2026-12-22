@@ -4,6 +4,7 @@
 //! commands. UI, CLI and MCP server change homes exclusively through these
 //! commands, so all of them offer the same functionality.
 
+pub mod access;
 pub mod catalog;
 pub mod catalog_settings;
 pub mod clipboard;
@@ -12,6 +13,7 @@ pub mod document;
 mod model_formats;
 pub mod model_package;
 pub mod patch;
+pub mod paths;
 pub mod registry;
 mod texture_formats;
 

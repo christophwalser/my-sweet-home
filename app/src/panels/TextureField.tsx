@@ -4,7 +4,6 @@
 // `target` the field also rotates, resizes and shifts the texture (texture_adjust) and takes
 // the look of a surface clicked in the plan (surface_copy).
 
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useMemo, useState } from "react";
 import { api, type CatalogItem, docResourceUrl, libResourceUrl } from "../api";
 import { TEXTURE_EXTENSIONS } from "../catalog/modelConvert";
@@ -12,6 +11,7 @@ import { errorText } from "../errorText";
 import { t } from "../i18n";
 import type { Texture } from "../model";
 import type { Surface } from "../plan2d/surfaces";
+import { platform } from "../platform";
 import { useStore } from "../store";
 import Icon from "../ui/Icon";
 import { useUi } from "../ui/uiStore";
@@ -152,11 +152,10 @@ export default function TextureField({ label, current, mixed, onCommit, target }
   );
 
   const chooseImage = async () => {
-    const chosen = await openDialog({
-      multiple: false,
+    const chosen = await platform.openFile({
       filters: [{ name: t("Images and material packages"), extensions: TEXTURE_EXTENSIONS }],
     });
-    if (typeof chosen !== "string") return;
+    if (!chosen) return;
     setError(null);
     setPending({ path: chosen, name: fileStem(chosen), width: "100", height: "100" });
   };
@@ -243,13 +242,15 @@ export default function TextureField({ label, current, mixed, onCommit, target }
             <button type="button" onClick={() => pick("")} disabled={!current && !mixed}>
               {t("None")}
             </button>
-            <button
-              type="button"
-              onClick={() => void chooseImage()}
-              title={t("Import an image as texture (goes into your library 'My textures')")}
-            >
-              {t("Import…")}
-            </button>
+            {platform.can.files && (
+              <button
+                type="button"
+                onClick={() => void chooseImage()}
+                title={t("Import an image as texture (goes into your library 'My textures')")}
+              >
+                {t("Import…")}
+              </button>
+            )}
           </div>
           {pending && (
             <div className="texture-import">

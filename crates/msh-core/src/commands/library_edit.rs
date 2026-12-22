@@ -7,6 +7,7 @@
 
 use crate::catalog::CatalogIndex;
 use crate::catalog_settings::{CatalogSettings, ItemKind};
+use crate::paths::LibraryPath;
 use crate::registry::{CommandError, Registry};
 use base64::Engine;
 use msh_catalog::library_edit::{
@@ -17,7 +18,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Keys that hold files of the library: they are changed by their own commands.
 const RESOURCE_KEYS: [&str; 4] = ["icon", "planIcon", "model", "image"];
@@ -49,14 +50,14 @@ struct CreateParams {
 #[derive(Deserialize, JsonSchema)]
 struct RenameParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     name: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
 struct ItemParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Index of the item in the library (see library_items)
     index: u32,
     /// Language of translated texts, e.g. "de" (default: the untranslated texts)
@@ -66,7 +67,7 @@ struct ItemParams {
 #[derive(Deserialize, JsonSchema)]
 struct ItemsParams {
     /// Path of a library; without it all libraries of `kind` are searched
-    path: Option<PathBuf>,
+    path: Option<LibraryPath>,
     /// "furniture" (default) or "textures"
     kind: Option<KindParam>,
     /// Words to search in name, category, tags and creator (all must match)
@@ -84,7 +85,7 @@ struct ItemsParams {
 #[derive(Deserialize, JsonSchema)]
 struct UpdateParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Index of the item in the library
     index: u32,
     /// Keys of Sweet Home 3D's library format to set, e.g. {"name": "Sofa", "width": "200",
@@ -100,7 +101,7 @@ struct UpdateParams {
 #[derive(Deserialize, JsonSchema)]
 struct UpdateItemsParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Indexes of the items to change
     indexes: Vec<u32>,
     /// Keys to set in each of the items, as in library_update_item, e.g. {"creator": "Jane",
@@ -113,7 +114,7 @@ struct UpdateItemsParams {
 #[derive(Deserialize, JsonSchema)]
 struct MoveParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Indexes of the items to move
     indexes: Vec<u32>,
     /// Category as shown in `lang`; a new name creates the category
@@ -125,12 +126,12 @@ struct MoveParams {
 #[derive(Deserialize, JsonSchema)]
 struct CopyParams {
     /// Library of the items (see library_list)
-    from: PathBuf,
+    from: LibraryPath,
     /// Indexes of the items to copy
     indexes: Vec<u32>,
     /// Target library (default: the user's own library of that kind); the same library as
     /// `from` duplicates the items
-    to: Option<PathBuf>,
+    to: Option<LibraryPath>,
     /// Name of the copies (only with one item), e.g. "Sofa (copy)"
     name: Option<String>,
     /// Names of the copies of several items, in the order of `indexes`
@@ -146,7 +147,7 @@ struct CopyParams {
 #[derive(Deserialize, JsonSchema)]
 struct RemoveParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Indexes of the items to remove
     indexes: Vec<u32>,
 }
@@ -154,7 +155,7 @@ struct RemoveParams {
 #[derive(Deserialize, JsonSchema)]
 struct CategoryParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Name of the new category
     name: String,
 }
@@ -162,7 +163,7 @@ struct CategoryParams {
 #[derive(Deserialize, JsonSchema)]
 struct CategoriesParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Language of the names, e.g. "de"
     lang: Option<String>,
 }
@@ -170,7 +171,7 @@ struct CategoriesParams {
 #[derive(Deserialize, JsonSchema)]
 struct IconParams {
     /// Path of the library (see library_list)
-    path: PathBuf,
+    path: LibraryPath,
     /// Index of the item
     index: u32,
     /// The new icon as PNG (base64)
@@ -182,7 +183,7 @@ struct FromHomeParams {
     /// IDs of pieces of the home (groups are left out)
     ids: Vec<String>,
     /// Target library (default: the user's own furniture library)
-    path: Option<PathBuf>,
+    path: Option<LibraryPath>,
     /// Category of the new items (default "From the home")
     category: Option<String>,
 }
@@ -510,7 +511,7 @@ pub(super) fn register(r: &mut Registry) {
             let paths = match &p.path {
                 Some(path) => {
                     known_library(path)?;
-                    vec![path.clone()]
+                    vec![path.to_path_buf()]
                 }
                 None => find_all_libraries(&[]),
             };
@@ -663,7 +664,7 @@ pub(super) fn register(r: &mut Registry) {
                 }
             }
             let to = match p.to {
-                Some(t) => t,
+                Some(t) => t.into(),
                 None => {
                     msh_catalog::user_library::default_library_path(source.kind).map_err(failed)?
                 }
@@ -684,7 +685,7 @@ pub(super) fn register(r: &mut Registry) {
                     "furniture and textures cannot be mixed in one library",
                 ));
             }
-            let same = to == p.from;
+            let same = to == *p.from;
             let moving = p.move_items.unwrap_or(false);
             // The library the items leave; it must be one that can be changed
             let mut left = match moving {
@@ -699,7 +700,7 @@ pub(super) fn register(r: &mut Registry) {
             };
             let mut created = Vec::new();
             let (label, paths) = match moving {
-                true => ("move to library", vec![p.from.clone(), to.clone()]),
+                true => ("move to library", vec![p.from.to_path_buf(), to.clone()]),
                 false => ("copy items", vec![to.clone()]),
             };
             record(label, &paths, || {
@@ -840,7 +841,7 @@ pub(super) fn register(r: &mut Registry) {
         false,
         |doc, p: FromHomeParams| {
             let path = match p.path {
-                Some(path) => path,
+                Some(path) => path.into(),
                 None => msh_catalog::user_library::default_library_path(CatalogKind::Furniture)
                     .map_err(failed)?,
             };
