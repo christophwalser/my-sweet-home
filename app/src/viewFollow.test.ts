@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Camera, OpenedHome } from "./model";
 import { makeHome, makeLevel } from "./testFixtures";
-import { followView, isOwn, levelAfterChange, modeAfterChange } from "./viewFollow";
+import { followView, isOwn, levelAfterChange, modeAfterChange, viewOf } from "./viewFollow";
 
 const camera = (role: string, x: number): Camera => ({
   observer: role === "observerCamera",
@@ -20,6 +20,7 @@ function home({ x = 0, top = 0, moves = 0, id = 1, level = "a" }: Changes = {}):
   home.attrs.camera = x === 0 ? "topCamera" : "observerCamera";
   return {
     id,
+    view: id,
     path: null,
     home,
     wallShapes: [],
@@ -93,4 +94,12 @@ test("on the desktop every update is own", () => {
   expect(isOwn("b", "a")).toBe(false);
   // Made by the server itself, e.g. when the file was replaced
   expect(isOwn(undefined, "a")).toBe(false);
+});
+
+test("another home gets a new view", () => {
+  const first = home();
+  expect(viewOf(null, first, false)).toBe(1);
+  expect(viewOf({ ...first, view: 7 }, home({ x: 5 }), false)).toBe(7);
+  expect(viewOf({ ...first, view: 7 }, home({ id: 2 }), false)).toBe(8);
+  expect(viewOf({ ...first, view: 7 }, home({ id: 2 }), true)).toBe(7);
 });

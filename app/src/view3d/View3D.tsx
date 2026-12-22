@@ -869,6 +869,7 @@ export default function View3D() {
 
   // Rebuild the scene when the home or the selected level changes
   const lastDocId = useRef<number | null>(null);
+  const lastView = useRef<number | undefined>(undefined);
   useEffect(() => {
     const c = ctx.current;
     if (!c) return;
@@ -877,7 +878,8 @@ export default function View3D() {
     c.renderLater = lastDocId.current === (opened?.id ?? null);
     if (lastDocId.current !== (opened?.id ?? null)) {
       // Models of the previous home are no longer needed
-      clearModelCache();
+      if (lastView.current !== opened?.view) clearModelCache();
+      lastView.current = opened?.view;
       c.walls.clear();
       c.pieces.clear();
       c.parts.clear();
@@ -1302,12 +1304,12 @@ export default function View3D() {
   const userMoved = useRef(false);
   /** Views of both modes kept while the home is open, and the stored cameras last seen */
   const poses = useRef<{
-    home: number | null;
+    view: number | undefined;
     observer: CameraPose | null;
     aerial: { pose: CameraPose; target: THREE.Vector3 } | null;
     seen: Record<string, string>;
     moves: number;
-  }>({ home: null, observer: null, aerial: null, seen: {}, moves: 0 });
+  }>({ view: undefined, observer: null, aerial: null, seen: {}, moves: 0 });
   const modeRef = useRef<ViewMode | null>(null);
   /** Level the visitor was on, to move it along when another level is selected */
   const lastLevel = useRef<string | null | undefined>(undefined);
@@ -1344,8 +1346,8 @@ export default function View3D() {
     const follow = opened.follow ?? followView(null, opened, true);
     const observer = viewMode === "observer";
     let modeChanged = modeRef.current !== viewMode;
-    if (P.home !== opened.id) {
-      P.home = opened.id;
+    if (P.view !== opened.view) {
+      P.view = opened.view;
       P.observer = null;
       P.aerial = null;
       P.seen = {};

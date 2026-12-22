@@ -951,7 +951,7 @@ export default function PlanView() {
   }, [fitRequest]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: fit only on home/level change
   useEffect(() => {
-    const key = `${opened?.id ?? ""}:${levelId ?? ""}`;
+    const key = `${opened?.view ?? ""}:${levelId ?? ""}`;
     if (fitKey.current !== key) {
       fitKey.current = key;
       userMoved.current = false;

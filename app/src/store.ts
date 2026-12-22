@@ -18,7 +18,14 @@ import { platform } from "./platform";
 import { usePreferences } from "./preferences";
 import { shareStructure } from "./structure";
 import type { CameraPose } from "./view3d/camera";
-import { followView, isOwn, levelAfterChange, modeAfterChange, type ViewMode } from "./viewFollow";
+import {
+  followView,
+  isOwn,
+  levelAfterChange,
+  modeAfterChange,
+  type ViewMode,
+  viewOf,
+} from "./viewFollow";
 import { LOST } from "./web/connection";
 import { saveHomeAs } from "./web/homeActions";
 import { useSession } from "./web/session";
@@ -275,35 +282,37 @@ export function applyUpdate(update: HomeUpdate): void {
  */
 export function applyHome(received: OpenedHome, patched = false): void {
   const { opened: prev, selectedLevel, viewMode, selection } = useStore.getState();
-  const newHome = prev?.id !== received.id;
-  const before = newHome ? null : prev;
+  const view = viewOf(prev, received, platform.can.server);
+  const newView = prev?.view !== view;
+  const before = newView ? null : prev;
   const own = isOwn(received.by, platform.clientId());
   // The backend sends the whole home after every change. The parts that did not change keep
   // their identity, so the views redo only what changed (the 3D view keeps the objects of all
   // other furniture, lists skip their rows). The home itself is always a new object: that is
   // how the views see that a command was applied.
   const next: OpenedHome =
-    before && !patched
+    before && before.id === received.id && !patched
       ? {
           ...received,
+          view,
           home: { ...shareStructure(before.home, received.home) },
           wallShapes: shareStructure(before.wallShapes, received.wallShapes),
           doorsteps: shareStructure(before.doorsteps, received.doorsteps),
           roomFloors: shareStructure(before.roomFloors, received.roomFloors),
         }
-      : received;
+      : { ...received, view };
   setDocAddresses(next.id, next.resources, next.copies);
   // Keep only selected elements that still exist (e.g. after undo or delete)
-  const ids = newHome ? new Set<string>() : allIds(next);
+  const ids = newView ? new Set<string>() : allIds(next);
   useStore.setState({
     opened: { ...next, follow: followView(before, next, own) },
     // The same array while nothing left the home: views that follow the selection rest
     selection: selection.every((id) => ids.has(id))
       ? selection
       : selection.filter((id) => ids.has(id)),
-    selectedLevel: levelAfterChange(next, before, newHome ? null : selectedLevel, own),
+    selectedLevel: levelAfterChange(next, before, newView ? null : selectedLevel, own),
     viewMode: modeAfterChange(next, before, viewMode, own),
-    visitorPose: newHome ? null : useStore.getState().visitorPose,
+    visitorPose: newView ? null : useStore.getState().visitorPose,
   });
 }
 
