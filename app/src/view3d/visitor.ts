@@ -77,8 +77,15 @@ export type Colliders = {
 /** Lowest eye height above the floor the visitor stands on (cm). */
 const MIN_EYE_ABOVE_FLOOR = 60;
 
-/** Level the visitor stands on: the highest one sufficiently below the eyes. */
-export function levelOfEye(home: Home, eye: number): string | null {
+/**
+ * Level the visitor stands on: the highest one sufficiently below the eyes. The `shown` level
+ * counts first, as long as the visitor can stand on its floor: another one may lie at the same
+ * height or a little higher.
+ */
+export function levelOfEye(home: Home, eye: number, shown?: string | null): string | null {
+  const own = home.levels.find((l) => l.attrs.id === shown)?.attrs;
+  const height = own ? eye - own.elevation : 0;
+  if (own && height >= MIN_EYE_ABOVE_FLOOR && height <= EYE_HEIGHT) return own.id;
   const levels = [...home.levels].sort((a, b) => a.attrs.elevation - b.attrs.elevation);
   if (levels.length === 0) return null;
   const below = levels.filter((l) => l.attrs.elevation <= eye - MIN_EYE_ABOVE_FLOOR);

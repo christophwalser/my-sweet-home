@@ -1341,7 +1341,7 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
       stairTop === null
         ? null
         : current.home.levels.find((l) => Math.abs(l.attrs.elevation - stairTop) < 1)?.attrs.id;
-    const level = ahead ?? levelOfEye(current.home, pose.z);
+    const level = ahead ?? levelOfEye(current.home, pose.z, selectedLevel);
     if (level && level !== selectedLevel) {
       lastLevel.current = level;
       useStore.getState().selectLevel(level);
@@ -1420,7 +1420,7 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
       if (!pose) return;
       if ((external || person) && opened.home.levels.length > 1) {
         // Show the level of the point of view in the plan (without moving the visitor)
-        const level = levelOfEye(opened.home, pose.z);
+        const level = levelOfEye(opened.home, pose.z, levelId);
         if (level && level !== levelId) {
           lastLevel.current = level;
           useStore.getState().selectLevel(level);

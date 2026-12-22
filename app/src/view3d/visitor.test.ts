@@ -185,6 +185,33 @@ describe("floors and staircases", () => {
   });
 });
 
+describe("levels close to each other", () => {
+  const levels = (...heights: number[]) =>
+    makeHome({ levels: heights.map((h, i) => makeLevel("abc"[i], h)) });
+
+  it("stays on the shown one of two levels at the same height", () => {
+    const home = levels(0, 0);
+    expect(levelOfEye(home, 170, "a")).toBe("a");
+    expect(levelOfEye(home, 170, "b")).toBe("b");
+  });
+
+  it("stays on the shown level while one stands on its floor", () => {
+    // A floor one meter higher is reached with the eyes, not with the feet
+    const home = levels(0, 100);
+    expect(levelOfEye(home, 170, "a")).toBe("a");
+    expect(levelOfEye(home, 270, "a")).toBe("b");
+  });
+
+  it("changes on the stairs as before", () => {
+    const home = levels(0, 250);
+    expect(levelOfEye(home, 300, "a")).toBe("a");
+    expect(levelOfEye(home, 320, "a")).toBe("b");
+    expect(levelOfEye(home, 320, "b")).toBe("b");
+    expect(levelOfEye(home, 300, "b")).toBe("a");
+    expect(levelOfEye(home, 170, "gone")).toBe("a");
+  });
+});
+
 describe("VisitorControls on a touch screen", () => {
   let now = 0;
   let frames: ((t: number) => void)[] = [];
