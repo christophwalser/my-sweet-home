@@ -2,7 +2,8 @@
 # Test of msh-install in a container: the service manager and the answer of the server are
 # imitated. On the PC:
 #   docker run --rm -v "${PWD}/deploy/server:/src:ro" debian:trixie-slim sh /src/test.sh
-# shellcheck disable=SC2329,SC2012 # functions called by "check"; plain file names
+# Functions called by "check" (SC2317 in shellcheck before 0.11); plain file names
+# shellcheck disable=SC2317,SC2329,SC2012
 set -eu
 [ -f /.dockerenv ] || { echo "run it in a container only" >&2; exit 1; }
 
