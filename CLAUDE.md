@@ -38,7 +38,7 @@ New or changed commands get tests in `crates/msh-core/tests/cmd_<module>.rs` (he
 ## Commands
 
 ```powershell
-.\scripts\check.ps1          # rustfmt, clippy (-D warnings), Rust tests, Biome, tsc, Vitest, i18n, compat-check
+.\scripts\check.ps1          # rustfmt, clippy (-D warnings), Rust tests, Biome, tsc, Vitest, i18n, Tauri versions, compat-check
 cd app; pnpm test            # frontend unit tests (Vitest, src/**/*.test.ts)
 .\scripts\check-linux.ps1    # clippy and tests of everything but the app on Linux (needs Docker)
 .\scripts\compat-check.ps1   # verify written files with the original Sweet Home 3D reader
