@@ -107,6 +107,8 @@ other internal names.
   PC is not in an allowed network.
 - Uploading a home works. "The file is too large" means that `client_max_body_size` is missing.
 - `http://<address of the container>:8480/` on the PC is refused (403): only nginx may connect.
+- On the phone the address shows the viewer: plan, 3D view and virtual visit, without editing. "Add
+  to home screen" › "Install" in the menu of Chrome makes it an app of its own.
 - On the phone **without** Wi-Fi and VPN the name must not show the page.
 
 ## Where things are

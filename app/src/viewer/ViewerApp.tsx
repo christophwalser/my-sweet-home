@@ -1,7 +1,7 @@
 // The viewer for phones: plan, 3D view and virtual visit of a home on the server. Looking only;
 // level, view and position belong to this device.
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { HOME_CHANGED_EVENT, setResourceBase } from "../api";
 import ErrorBoundary from "../ErrorBoundary";
 import type { HomeUpdate } from "../homePatch";
@@ -16,11 +16,9 @@ import { onServerEvent, useSession } from "../web/session";
 import { useHomeOfServer } from "../web/useHomeOfServer";
 import { startPerson } from "./personOnPlan";
 import ViewerPlan from "./ViewerPlan";
-import { useViewer } from "./viewerStore";
+import { keepMode, type Mode, useViewer } from "./viewerStore";
 import "../App.css";
 import "./viewer.css";
-
-type Mode = "plan" | "aerial" | "observer";
 
 // A small screen does not show more, and the way through a VPN is slow
 setResourceBase("/small");
@@ -28,15 +26,15 @@ setResourceBase("/small");
 export default function ViewerApp({ home }: { home: string }) {
   const opened = useStore((s) => s.opened);
   const selectedLevel = useStore((s) => s.selectedLevel);
-  const viewMode = useStore((s) => s.viewMode);
   const name = useSession((s) => s.home) ?? home;
-  const [mode, setMode] = useState<Mode>("aerial");
-  const { setViewMode, selectLevel } = useStore.getState();
+  const mode = useViewer((s) => s.mode);
+  const { selectLevel } = useStore.getState();
 
   useEffect(() => {
     const stops = [
       initTheme(),
       followLanguage(),
+      keepMode(),
       onServerEvent<HomeUpdate>(HOME_CHANGED_EVENT, applyUpdate),
       // Where the visit stopped: shown in the plan, and the next visit starts there
       useStore.subscribe((s, before) => {
@@ -54,13 +52,6 @@ export default function ViewerApp({ home }: { home: string }) {
   useEffect(() => {
     document.title = name;
   }, [name]);
-
-  // Behind the plan the visit is over, so that it starts anew where the person is put. The home
-  // brings its own kind of view when it is opened.
-  const wanted = mode === "observer" ? "observer" : "aerial";
-  useEffect(() => {
-    if (viewMode !== wanted) setViewMode(wanted);
-  }, [viewMode, wanted, setViewMode]);
 
   const person = useViewer((s) => s.person);
   useEffect(() => {
@@ -123,7 +114,12 @@ export default function ViewerApp({ home }: { home: string }) {
         )}
         <div className="viewer-modes">
           {modes.map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={id === mode} onClick={() => setMode(id)}>
+            <button
+              key={id}
+              type="button"
+              aria-pressed={id === mode}
+              onClick={() => useViewer.setState({ mode: id })}
+            >
               {label}
             </button>
           ))}

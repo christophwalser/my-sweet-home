@@ -20,6 +20,9 @@ All notable changes to this project are documented in this file. The format foll
   editor runs in the browser and can be installed as a web app. Several browsers can edit a home at
   the same time. It has no login and must not be reachable from the internet. Imports, exports, the
   library editor, printing, photos and videos are not in it yet (`deploy/server/SETUP.md`).
+- Viewer for phones in the browser version: plan, 3D view and virtual visit by touch, for looking
+  only. A tap on the plan puts the person of the visit there. It shows changes made in an editor as
+  they happen and loads pictures in a smaller size.
 
 ### Fixed
 
