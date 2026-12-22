@@ -7,6 +7,7 @@
 
 use crate::folders::{Conflict, Error};
 use crate::hub::Hub;
+use crate::pictures;
 use axum::body::Body;
 use axum::extract::ws::{
     Message, Utf8Bytes, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
@@ -19,6 +20,7 @@ use axum::routing::{get, post, put};
 use axum::{Router, ServiceExt};
 use futures_util::{SinkExt, StreamExt};
 use msh_core::access::Access;
+use msh_host::Resource;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::json;
@@ -28,6 +30,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 
@@ -38,6 +41,8 @@ const NEVER: HeaderValue = HeaderValue::from_static("no-store");
 const WAITING_COMMANDS: usize = 8;
 /// Photos for the plan are sent as part of a command.
 const MAX_MESSAGE: usize = 96 * 1024 * 1024;
+/// Pictures made smaller at the same time.
+static PICTURES: Semaphore = Semaphore::const_new(2);
 const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
 
 pub struct Config {
@@ -80,6 +85,7 @@ pub fn router(hub: Arc<Hub>, config: Config) -> Router {
         .route("/api/homes/{name}/save-as", post(save_as))
         .route("/api/catalog", get(catalog))
         .route("/res/{kind}/{key}/{*entry}", get(resource))
+        .route("/small/{kind}/{key}/{*entry}", get(small_resource))
         .merge(page)
         .layer(CompressionLayer::new())
         // Homes are compressed already
@@ -396,13 +402,45 @@ async fn catalog(
 
 /// `/res/doc/…` and `/res/lib/…`, see `msh_host::Host::resource`.
 async fn resource(State(app): State<App>, uri: Uri) -> Response {
-    let found = work(&app, move |hub| {
-        let path = uri.path().strip_prefix("/res").unwrap_or_default();
+    resource_answer(find_resource(&app, "/res", uri).await)
+}
+
+/// The same as `/res/…` with smaller pictures, for the viewer.
+async fn small_resource(State(app): State<App>, uri: Uri) -> Response {
+    let mut found = find_resource(&app, "/small", uri).await;
+    if let Some(r) = &mut found {
+        // A page asks for many at once: they must not fill the memory
+        let _turn = PICTURES.acquire().await;
+        let data = std::mem::take(&mut r.data);
+        // Not through `work`: a picture that cannot be handled is no reason to stop
+        let made = tokio::task::spawn_blocking(move || {
+            let small = std::panic::catch_unwind(|| pictures::small(&data));
+            (small.ok().flatten(), data)
+        })
+        .await;
+        match made {
+            Ok((Some(small), _)) => {
+                r.data = small.data;
+                r.content_type = small.content_type;
+            }
+            Ok((None, data)) => r.data = data,
+            Err(_) => found = None,
+        }
+    }
+    resource_answer(found)
+}
+
+async fn find_resource(app: &App, prefix: &'static str, uri: Uri) -> Option<Resource> {
+    let found = work(app, move |hub| {
+        let path = uri.path().strip_prefix(prefix).unwrap_or_default();
         let public = path.starts_with("/doc/") || path.starts_with("/lib/");
         Ok(public.then(|| hub.resource(path)).flatten())
-    })
-    .await;
-    let Ok(Some(r)) = found else {
+    });
+    found.await.ok().flatten()
+}
+
+fn resource_answer(found: Option<Resource>) -> Response {
+    let Some(r) = found else {
         return (
             StatusCode::NOT_FOUND,
             [(header::CACHE_CONTROL, CHECK_AGAIN)],
@@ -922,6 +960,37 @@ mod tests {
             assert_eq!(r.status(), 404, "{missing}");
             assert_eq!(header(&r, "cache-control"), "no-cache");
         }
+    }
+
+    #[tokio::test]
+    async fn the_viewer_gets_small_pictures() {
+        use base64::Engine;
+        let (data, hub, app) = server();
+        let (address, _stop, _) = start(hub.clone(), config(&data)).await;
+        let mut s = open(&address, "Haus").await;
+        receive(&mut s).await;
+        let photo = crate::pictures::tests::large_jpeg();
+        let image = json!({
+            "image_base64": base64::engine::general_purpose::STANDARD.encode(&photo),
+            "scale_distance": 100, "x_start": 0, "y_start": 0, "x_end": 1, "y_end": 0,
+        });
+        execute(&mut s, 1, "background_image_set", image).await;
+        assert_eq!(receive(&mut s).await["event"], "home-changed");
+        let view = crate::testing::view(&hub, "Haus");
+        let (entry, address) = view["resources"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .next()
+            .unwrap();
+        let path = format!("doc/{}/{entry}", address.as_str().unwrap());
+        let r = get(&app, &format!("/small/{path}")).await;
+        assert_eq!(header(&r, "content-type"), "image/jpeg");
+        assert!(header(&r, "cache-control").contains("immutable"));
+        assert!(header(&r, "content-security-policy").contains("sandbox"));
+        assert!(bytes(r).await.len() < photo.len() / 2);
+        assert_eq!(bytes(get(&app, &format!("/res/{path}")).await).await, photo);
+        assert_eq!(get(&app, "/small/stage/1/x").await.status(), 404);
     }
 
     #[tokio::test]

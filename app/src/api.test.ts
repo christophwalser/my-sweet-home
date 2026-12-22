@@ -5,6 +5,7 @@ import {
   libResourceUrl,
   setDocAddresses,
   setLibraryVersions,
+  setResourceBase,
 } from "./api";
 import { platform } from "./platform";
 
@@ -48,4 +49,14 @@ test("resources of a library carry its version", () => {
   setLibraryVersions([{ index: 0, version: "abc" }, { index: 1 }]);
   expect(libResourceUrl(0, "1.png")).toBe(`${base}/lib/0-abc/1.png`);
   expect(libResourceUrl(1, "1.png")).toBe(`${base}/lib/1/1.png`);
+});
+
+test("the viewer asks for small pictures, but for the plan in full size", () => {
+  setDocAddresses(3, { "1": "h1", "2": "h2" }, { "2/a.png": "1/a.png" });
+  setResourceBase("/small");
+  expect(docResourceUrl(3, "1/a.png")).toBe("/small/doc/h1/1/a.png");
+  expect(firstCopyUrl("/small/doc/h2/2/a.png")).toBe("/small/doc/h1/1/a.png");
+  expect(libResourceUrl(1, "1.png")).toBe("/small/lib/1/1.png");
+  expect(docResourceUrl(3, "2/a.png", true)).toBe(`${base}/doc/h1/1/a.png`);
+  setResourceBase(base);
 });

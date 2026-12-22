@@ -178,6 +178,14 @@ let docAddresses: {
 } | null = null;
 let libraryVersions = new Map<number, string>();
 
+/** Start of the addresses of models and pictures */
+let resourceBase = platform.resourceBase;
+
+/** Another start of these addresses, where the server has smaller pictures (viewer). */
+export function setResourceBase(base: string): void {
+  resourceBase = base;
+}
+
 /** Sets the addresses of the contents of the open home (`OpenedHome.resources`, `copies`). */
 export function setDocAddresses(
   id: number,
@@ -193,19 +201,23 @@ export function setLibraryVersions(libraries: Pick<LibraryInfo, "index" | "versi
   );
 }
 
-/** URL of a resource inside an opened home (falls back to the libraries). */
-export function docResourceUrl(docId: number, entry: string): string {
+/**
+ * URL of a resource inside an opened home (falls back to the libraries). `full`: a picture
+ * always in its full size, e.g. where its pixels are counted.
+ */
+export function docResourceUrl(docId: number, entry: string, full = false): string {
   const known = docAddresses?.id === docId ? docAddresses : null;
   const plain = entry.replace(/^\/+/, "");
   // Of equal pictures only the first one is loaded
   const name = known?.copies[plain] ?? plain;
   const address = known?.groups[name.split("/")[0]];
-  return `${platform.resourceBase}/doc/${address ?? docId}/${encodePath(name)}`;
+  const base = full ? platform.resourceBase : resourceBase;
+  return `${base}/doc/${address ?? docId}/${encodePath(name)}`;
 }
 
 /** The URL of the first of equal pictures, for the URL of any of them (a model names its own). */
 export function firstCopyUrl(url: string): string {
-  const base = `${platform.resourceBase}/doc/`;
+  const base = `${resourceBase}/doc/`;
   if (!docAddresses || !url.startsWith(base)) return url;
   const [address, ...entry] = url.slice(base.length).split("/");
   let name: string;
@@ -220,14 +232,14 @@ export function firstCopyUrl(url: string): string {
 
 /** URL of a file of a model staged for the import preview. */
 export function stageResourceUrl(stage: number, entry: string): string {
-  return `${platform.resourceBase}/stage/${stage}/${encodePath(entry)}`;
+  return `${resourceBase}/stage/${stage}/${encodePath(entry)}`;
 }
 
 /** URL of a resource inside a library file. */
 export function libResourceUrl(library: number, entry: string): string {
   const version = libraryVersions.get(library);
   const key = version ? `${library}-${version}` : library;
-  return `${platform.resourceBase}/lib/${key}/${encodePath(entry)}`;
+  return `${resourceBase}/lib/${key}/${encodePath(entry)}`;
 }
 
 /** A copy of an unsaved home written by autosave (see app/src-tauri/src/autosave.rs). */
