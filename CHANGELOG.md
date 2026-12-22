@@ -16,6 +16,10 @@ All notable changes to this project are documented in this file. The format foll
   stone threshold, between rooms the floors meet under the door leaf; mode, height, color and
   texture can be set (`door_threshold_update`, section "Threshold" in the properties).
 - The command line tool can be built for Linux.
+- Browser version for the home network: `msh-server` runs in a container and keeps the homes, the
+  editor runs in the browser and can be installed as a web app. Several browsers can edit a home at
+  the same time. It has no login and must not be reachable from the internet. Imports, exports, the
+  library editor, printing, photos and videos are not in it yet (`deploy/server/SETUP.md`).
 
 ### Fixed
 
