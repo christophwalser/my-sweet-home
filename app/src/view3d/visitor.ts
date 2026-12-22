@@ -330,6 +330,8 @@ export function collide(c: Colliders, from: Pt, to: Pt, eye: number, ground?: nu
 export class VisitorControls {
   pose: CameraPose;
   enabled = false;
+  /** The field of view counts along the longer side of the picture (viewer) */
+  longSide = false;
   colliders: Colliders = { obstacles: [], passages: [], floors: [0], ramps: [] };
   /** Called after each change of the pose (for rendering and the plan) */
   onChange: (pose: CameraPose) => void = () => {};
@@ -343,7 +345,9 @@ export class VisitorControls {
   stairTop: number | null = null;
   private frame = 0;
   private last = 0;
-  private drag: { x: number; y: number } | null = null;
+  /** Stick of a touch screen: -1 to 1, forward and to the right */
+  private stick = { forward: 0, side: 0 };
+  private drag: { id: number; x: number; y: number } | null = null;
   private stopTimer = 0;
 
   constructor(
@@ -381,11 +385,11 @@ export class VisitorControls {
     this.ground = null;
     this.stairTop = null;
     this.pose = { ...pose, pitch: THREE.MathUtils.clamp(pose.pitch, -MAX_PITCH, MAX_PITCH) };
-    applyPose(this.camera, this.pose);
+    applyPose(this.camera, this.pose, this.longSide);
   }
 
   private changed(): void {
-    applyPose(this.camera, this.pose);
+    applyPose(this.camera, this.pose, this.longSide);
     this.onChange(this.pose);
     clearTimeout(this.stopTimer);
     this.stopTimer = window.setTimeout(() => this.onStop(this.pose), 400);
@@ -398,11 +402,20 @@ export class VisitorControls {
     e.preventDefault();
     this.keys.add(k);
     if (e.shiftKey) this.keys.add("Shift");
-    if (!this.frame) {
-      this.last = performance.now();
-      this.frame = requestAnimationFrame(this.tick);
-    }
+    this.start();
   };
+
+  /** Walks like W A S D, slower for values below 1, until it is called with 0, 0. */
+  setWalk(forward: number, side: number): void {
+    this.stick = { forward, side };
+    if (this.enabled && (forward || side)) this.start();
+  }
+
+  private start(): void {
+    if (this.frame) return;
+    this.last = performance.now();
+    this.frame = requestAnimationFrame(this.tick);
+  }
 
   private keyUp = (e: KeyboardEvent) => {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -416,13 +429,14 @@ export class VisitorControls {
 
   private tick = (now: number) => {
     this.frame = 0;
-    if (!this.enabled || this.keys.size === 0) return;
+    const { stick } = this;
+    if (!this.enabled || (this.keys.size === 0 && !stick.forward && !stick.side)) return;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const k = this.keys;
     const speed = walkSpeed() * (k.has("Shift") ? RUN_FACTOR : 1) * dt;
-    let forward = 0;
-    let side = 0;
+    let forward = stick.forward;
+    let side = stick.side;
     let up = 0;
     let turn = 0;
     if (k.has("w") || k.has("ArrowUp")) forward += 1;
@@ -437,7 +451,7 @@ export class VisitorControls {
     p.yaw += turn * TURN_SPEED * dt * (k.has("Shift") ? 2 : 1);
     if (forward || side) {
       // Plan direction of the view: (-sin yaw, cos yaw); right of it: (-cos yaw, -sin yaw)
-      const len = Math.hypot(forward, side);
+      const len = Math.max(1, Math.hypot(forward, side));
       const fx = -Math.sin(p.yaw);
       const fy = Math.cos(p.yaw);
       const dx = ((forward * fx - side * fy) / len) * speed;
@@ -464,17 +478,17 @@ export class VisitorControls {
   };
 
   private pointerDown = (e: PointerEvent) => {
-    if (!this.enabled || e.button !== 0) return;
+    if (!this.enabled || e.button !== 0 || this.drag) return;
     this.dom.focus();
     this.dom.setPointerCapture(e.pointerId);
-    this.drag = { x: e.clientX, y: e.clientY };
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   };
 
   private pointerMove = (e: PointerEvent) => {
-    if (!this.enabled || !this.drag) return;
+    if (!this.enabled || this.drag?.id !== e.pointerId) return;
     const dx = e.clientX - this.drag.x;
     const dy = e.clientY - this.drag.y;
-    this.drag = { x: e.clientX, y: e.clientY };
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
     // Dragging right turns right (clockwise in the plan), moving the mouse up looks up
     this.pose.yaw += dx * LOOK_SENSITIVITY;
     this.pose.pitch = THREE.MathUtils.clamp(
@@ -486,7 +500,7 @@ export class VisitorControls {
   };
 
   private pointerUp = (e: PointerEvent) => {
-    if (!this.drag) return;
+    if (this.drag?.id !== e.pointerId) return;
     this.drag = null;
     if (this.dom.hasPointerCapture(e.pointerId)) this.dom.releasePointerCapture(e.pointerId);
   };

@@ -46,12 +46,24 @@ export function cameraPose(camera: THREE.PerspectiveCamera, hfov: number): Camer
   };
 }
 
+/**
+ * Vertical field of view for one that counts along the longer side of the picture, so that a
+ * phone held upright shows things as large as one held across.
+ */
+export function longSideFov(fov: number, aspect: number): number {
+  return verticalFov(fov, Math.max(1, aspect));
+}
+
 /** Places a three.js camera at a pose (the aspect ratio of the camera is kept). */
-export function applyPose(camera: THREE.PerspectiveCamera, pose: CameraPose): void {
+export function applyPose(
+  camera: THREE.PerspectiveCamera,
+  pose: CameraPose,
+  longSide = false,
+): void {
   camera.position.set(pose.x, pose.z, pose.y);
   camera.up.set(0, 1, 0);
   camera.lookAt(camera.position.clone().add(cameraDirection(pose.yaw, pose.pitch)));
-  camera.fov = verticalFov(pose.fov, camera.aspect);
+  camera.fov = (longSide ? longSideFov : verticalFov)(pose.fov, camera.aspect);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 }
