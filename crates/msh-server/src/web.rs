@@ -1139,7 +1139,14 @@ mod tests {
         assert!(failing.join().is_err());
         execute(&mut s, 2, "wall_add", wall()).await;
         receive(&mut s).await;
-        assert_ne!(BROKEN.load(Ordering::SeqCst), 0);
+        // The answer may be here before the program ends
+        for _ in 0..100 {
+            if BROKEN.load(Ordering::SeqCst) != 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the program goes on");
     }
 
     #[tokio::test]
