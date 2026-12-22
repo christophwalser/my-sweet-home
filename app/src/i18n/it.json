@@ -1507,5 +1507,11 @@
   "Reload": "Ricarica",
   "The home was replaced. The previous one is in the backup folder of the server.": "La casa è stata sostituita. Quella precedente è nella cartella di backup del server.",
   "\"{name}\" was deleted. It is in the backup folder of the server.": "\"{name}\" è stata eliminata. Si trova nella cartella di backup del server.",
-  "The home cannot be shown": "La casa non può essere mostrata"
+  "The home cannot be shown": "La casa non può essere mostrata",
+  "Walk": "Camminare",
+  "Move the view": "Spostare la vista",
+  "Back to the list of homes": "Torna all’elenco delle case",
+  "Tap: put the person there · drag the dot: turn it": "Tocca: posiziona la persona · trascina il punto: la gira",
+  "Open homes in the editor on this device": "Aprire le case nell’editor su questo dispositivo",
+  "Only view homes on this device": "Solo guardare le case su questo dispositivo"
 }

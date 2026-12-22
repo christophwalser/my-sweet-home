@@ -7,7 +7,7 @@ import ContextMenu, { type MenuItem } from "../plan2d/ContextMenu";
 import AskDialog from "../ui/AskDialog";
 import Icon from "../ui/Icon";
 import { initTheme } from "../ui/uiStore";
-import { onPhone } from "./device";
+import { choosePage, viewerHere } from "./device";
 import {
   deleteHome,
   downloadHome,
@@ -32,7 +32,7 @@ export default function StartPage() {
   const [menu, setMenu] = useState<{ x: number; y: number; home: ListedHome } | null>(null);
   const [dropping, setDropping] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const [phone] = useState(onPhone);
+  const [viewer, setViewer] = useState(viewerHere);
 
   const read = useCallback(async () => {
     try {
@@ -104,7 +104,7 @@ export default function StartPage() {
     { label: t("Delete…"), danger: true, action: () => void act(() => deleteHome(home)) },
   ];
 
-  const hasFiles = (e: React.DragEvent) => !phone && e.dataTransfer.types.includes("Files");
+  const hasFiles = (e: React.DragEvent) => !viewer && e.dataTransfer.types.includes("Files");
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: files can be dropped anywhere
@@ -128,7 +128,7 @@ export default function StartPage() {
       <div className="start-page">
         <header className="start-header">
           <h1>My Sweet Home</h1>
-          {!phone && (
+          {!viewer && (
             <>
               <button type="button" className="primary" onClick={() => void create()}>
                 <Icon name="new" size={16} />
@@ -183,7 +183,7 @@ export default function StartPage() {
         {list && list.length === 0 && (
           <div className="start-empty">
             <p>{t("There are no homes on the server yet.")}</p>
-            {!phone && (
+            {!viewer && (
               <p className="muted">
                 {t("Create one, or drop a file (.sh3d) from your computer here.")}
               </p>
@@ -198,7 +198,7 @@ export default function StartPage() {
                 {home.unsaved && <span className="start-unsaved">{t("unsaved changes")}</span>}
                 <span className="start-date">{formatDateTime(new Date(home.modified))}</span>
                 <span className="start-size">{formatSize(home.size)}</span>
-                {!phone && (
+                {!viewer && (
                   <button
                     type="button"
                     className="start-more"
@@ -217,6 +217,20 @@ export default function StartPage() {
             ))}
           </ul>
         )}
+        <p className="start-page-choice">
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              choosePage(viewer ? "editor" : "viewer");
+              setViewer(!viewer);
+            }}
+          >
+            {viewer
+              ? t("Open homes in the editor on this device")
+              : t("Only view homes on this device")}
+          </button>
+        </p>
       </div>
       {menu && (
         <ContextMenu

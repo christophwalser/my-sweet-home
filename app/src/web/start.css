@@ -202,3 +202,13 @@
     grid-column: 4;
   }
 }
+
+.start-page-choice {
+  margin: 18px 0 0;
+  text-align: center;
+}
+
+.start-page-choice button {
+  padding: 10px;
+  font-size: 13px;
+}
