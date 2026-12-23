@@ -5,7 +5,7 @@ use crate::{CATALOG_CHANGED_EVENT, HOME_CHANGED_EVENT, Host, VIEW3D_PREFIX, home
 use msh_core::Document;
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Commands after which the windows have to read the catalog again.
 const CHANGES_LIBRARIES: [&str; 18] = [
@@ -28,6 +28,25 @@ const CHANGES_LIBRARIES: [&str; 18] = [
     "library_undo",
     "library_redo",
 ];
+
+fn changes_libraries(command: &str) -> bool {
+    CHANGES_LIBRARIES.contains(&command)
+}
+
+/// Whether a command does not use the home at all. On a server such a command must not hold up
+/// the open homes: it may ask the internet or copy large files.
+fn needs_no_home(name: &str) -> bool {
+    (name.starts_with("library_") && name != "library_add_from_home")
+        || matches!(
+            name,
+            "furniture_import"
+                | "texture_import"
+                | "catalog_set_category"
+                | "online_search"
+                | "online_download"
+                | "location_search"
+        )
+}
 
 /// Answer to a command for a home nobody opened.
 pub const NOT_OPEN: &str = "the home is not open";
@@ -112,6 +131,11 @@ impl Host {
             .registry
             .get(name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
+        if self.shared && needs_no_home(name) {
+            return self.run_beside(name, params);
+        }
+        // `library_add_from_home` changes a library too
+        let _changing = (self.shared && changes_libraries(name)).then(|| self.changing_libraries());
         let mut obsolete_recovery = None;
         let run_us;
         let view_started;
@@ -194,10 +218,33 @@ impl Host {
         if let Some(key) = obsolete_recovery {
             self.remove_copy(&key);
         }
-        if CHANGES_LIBRARIES.contains(&name) {
+        self.catalog_changed_by(name);
+        Ok(result)
+    }
+
+    /// Runs a command that does not use the home, while others work on the homes. Changes of
+    /// libraries still come one after another.
+    fn run_beside(&self, name: &str, params: Value) -> Result<Value, String> {
+        let result = {
+            let _changing = changes_libraries(name).then(|| self.changing_libraries());
+            self.registry
+                .execute(&mut Document::default(), name, params)
+                .map_err(|e| e.to_string())?
+        };
+        self.catalog_changed_by(name);
+        Ok(result)
+    }
+
+    fn changing_libraries(&self) -> MutexGuard<'_, ()> {
+        self.changing_libraries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn catalog_changed_by(&self, command: &str) {
+        if changes_libraries(command) {
             self.reload_libraries();
             let _ = self.windows.send_all(CATALOG_CHANGED_EVENT, "null".into());
         }
-        Ok(result)
     }
 }

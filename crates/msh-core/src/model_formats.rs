@@ -896,7 +896,8 @@ const ARCHIVE_MODELS: [&str; 8] = ["gltf", "glb", "obj", "dae", "3ds", "3mf", "s
 
 /// Unpacks a ZIP or KMZ archive into a temporary folder and reads its main model.
 pub(crate) fn convert_archive(data: &[u8]) -> Result<ModelPackage, ModelError> {
-    let dir = std::env::temp_dir().join(format!("msh-archive-{}", uuid::Uuid::new_v4()));
+    let dir =
+        msh_catalog::folders::temp_dir().join(format!("msh-archive-{}", uuid::Uuid::new_v4()));
     let result = unpack(data, &dir).and_then(|files| {
         let main = main_model(&files).ok_or_else(|| {
             let fbx = files.iter().any(|f| has_extension(f, "fbx"));

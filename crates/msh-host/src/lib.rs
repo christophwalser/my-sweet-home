@@ -96,6 +96,8 @@ pub struct Host {
     sending: Mutex<()>,
     /// Held while recovery copies are written or removed (see `recovery`)
     copying: Mutex<()>,
+    /// Held while a command changes a library of a shared host. Taken before the documents.
+    changing_libraries: Mutex<()>,
 }
 
 impl Host {
@@ -127,6 +129,7 @@ impl Host {
             shared,
             sending: Mutex::new(()),
             copying: Mutex::new(()),
+            changing_libraries: Mutex::new(()),
         })
     }
 

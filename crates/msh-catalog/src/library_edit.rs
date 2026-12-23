@@ -591,11 +591,16 @@ static HISTORY: Mutex<History> = Mutex::new(History {
 
 /// Steps kept for undo.
 const MAX_STEPS: usize = 30;
+/// Size of the copies kept for undo; the last step is kept in any case.
+const MAX_BYTES: u64 = 1 << 30;
+
+/// Name of the folder with the copies in the temporary folder.
+pub const HISTORY_DIR: &str = "msh-library-history";
 
 /// Folder of the copies, one per process.
 fn history_dir() -> PathBuf {
-    std::env::temp_dir()
-        .join("msh-library-history")
+    crate::folders::temp_dir()
+        .join(HISTORY_DIR)
         .join(std::process::id().to_string())
 }
 
@@ -611,12 +616,41 @@ fn snapshot(path: &Path, n: u64) -> Result<Option<PathBuf>, CatalogError> {
     Ok(Some(copy))
 }
 
-fn forget(step: &Step) {
-    for c in &step.changes {
-        for p in [&c.before, &c.after].into_iter().flatten() {
-            let _ = std::fs::remove_file(p);
-        }
+impl Step {
+    fn copies(&self) -> impl Iterator<Item = &PathBuf> {
+        self.changes
+            .iter()
+            .flat_map(|c| [&c.before, &c.after].into_iter().flatten())
     }
+
+    fn size(&self) -> u64 {
+        self.copies()
+            .filter_map(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len())
+            .sum()
+    }
+}
+
+fn forget(step: &Step) {
+    for p in step.copies() {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// How many of the oldest steps have to go, so that the others are at most `max_steps` and
+/// `max_bytes` large. The last step stays.
+fn too_many(sizes: &[u64], max_steps: usize, max_bytes: u64) -> usize {
+    let mut bytes = 0u64;
+    let kept = sizes
+        .iter()
+        .rev()
+        .take(max_steps)
+        .take_while(|size| {
+            bytes = bytes.saturating_add(**size);
+            bytes <= max_bytes
+        })
+        .count();
+    sizes.len() - kept.max(1).min(sizes.len())
 }
 
 /// Runs `change`, which may write the files `paths`, and records it for undo as `label`.
@@ -656,8 +690,8 @@ pub fn record<T>(
         label: label.to_owned(),
         changes,
     });
-    if h.undo.len() > MAX_STEPS {
-        let old = h.undo.remove(0);
+    let sizes: Vec<u64> = h.undo.iter().map(Step::size).collect();
+    for old in h.undo.drain(..too_many(&sizes, MAX_STEPS, MAX_BYTES)) {
         forget(&old);
     }
     for step in std::mem::take(&mut h.redo) {
@@ -816,6 +850,17 @@ mod tests {
         assert!(!lib.has_item(1));
         assert!(!lib.files.iter().any(|(f, _)| f.starts_with("1/")));
         assert!(lib.files.iter().any(|(f, _)| f == "3/icon.png"));
+    }
+
+    #[test]
+    fn the_history_of_large_libraries_is_shorter() {
+        assert_eq!(too_many(&[], 3, 100), 0);
+        assert_eq!(too_many(&[1, 1, 1], 3, 100), 0);
+        assert_eq!(too_many(&[1, 1, 1, 1], 3, 100), 1);
+        assert_eq!(too_many(&[60, 60, 40], 3, 100), 1);
+        // The last step can always be undone
+        assert_eq!(too_many(&[1, 500], 3, 100), 1);
+        assert_eq!(too_many(&[500], 3, 100), 0);
     }
 
     #[test]

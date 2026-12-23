@@ -176,7 +176,7 @@ fn download_dir(source: Source, id: &str) -> Result<PathBuf, CommandError> {
             }
         })
         .collect();
-    let dir = std::env::temp_dir()
+    let dir = msh_catalog::folders::temp_dir()
         .join("msh-online")
         .join(format!("{source:?}-{safe}").to_lowercase());
     let _ = std::fs::remove_dir_all(&dir);

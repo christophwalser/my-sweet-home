@@ -39,16 +39,23 @@ fn viewers_only_read() {
 }
 
 #[test]
-fn commands_with_other_files_or_another_home_stay_on_the_desktop() {
+fn commands_that_write_files_or_replace_the_home_stay_on_the_desktop() {
     for c in Registry::standard().list() {
-        let desktop = matches!(
-            c.name,
-            "home_new" | "home_open" | "furniture_import" | "texture_import"
-        ) || ["library_", "online_", "export_"]
-            .iter()
-            .any(|p| c.name.starts_with(p));
+        let desktop = matches!(c.name, "home_new" | "home_open") || c.name.starts_with("export_");
         assert_eq!(c.access == Access::Desktop, desktop, "{}", c.name);
     }
+}
+
+#[test]
+fn the_network_reaches_no_catalog_servers_of_the_user() {
+    for c in ["online_search", "online_download"] {
+        assert!(access::refused(
+            c,
+            &json!({ "source": "feed", "url": "C:/x.json" })
+        ));
+        assert!(!access::refused(c, &json!({ "source": "sh3d" })));
+    }
+    assert!(!access::refused("texture_import", &json!({})));
 }
 
 /// All `.rs` files below a folder.
@@ -100,7 +107,7 @@ fn no_command_takes_a_plain_path() {
                 || name.ends_with("_path")
                 || (c.name == "library_copy_items" && matches!(name.as_str(), "from" | "to"));
             assert_eq!(
-                marked.contains(&name.as_str()),
+                marked.iter().any(|(m, _)| m == name),
                 is_path,
                 "{} {name}",
                 c.name
