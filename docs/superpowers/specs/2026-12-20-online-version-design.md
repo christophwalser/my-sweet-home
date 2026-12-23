@@ -44,6 +44,8 @@ It is an application for one person in the home network. No login, no user accou
 - A native Android app or an entry in an app store.
 - Rendering 3D images, photos or videos on the server (it has no need for a graphics card).
 - Comments, drawing on the plan or measuring in the viewer (possible later).
+- Exports, printing, photos, videos and a separate 3D window in the browser: they stay with the
+  Windows app **[user, 2026-12-23]**. A home gets there with Download.
 - Publishing the server as a product: no public release artifact, no support for other
   installations **[call]**. The code is part of the public repository like the rest.
 
@@ -103,10 +105,7 @@ The editor as it is today, with these differences:
   name. Download is an entry of its own in the File menu.
 - Imports (furniture models, textures, background images, libraries) use the file picker of
   the browser; the file is uploaded. Dropping files works as today.
-- Exports (PDF, SVG, PNG, DXF, CSV, photos, videos, OBJ, glTF) arrive as a download.
-  Exports of several files (OBJ with its textures, a series of photos) arrive as one ZIP.
-- A new window is a new browser tab, or a window of its own in the installed web app. The
-  separate 3D window is a second browser window.
+- A new window is a new browser tab, or a window of its own in the installed web app.
 - `Ctrl+N` and `Ctrl+W` belong to the browser in a tab. They get other keys there, and the
   menus show the keys that work. **[call]** Which ones is left to the builder.
 - The size of the user interface is the zoom of the browser; the entry in the View menu is
@@ -241,6 +240,12 @@ The editor as it is today, with these differences:
 - The user copies their own libraries (about 220 MB) and, if wanted, the default catalog of
   their Sweet Home 3D installation once into `libraries/`, or imports them in the library
   editor. Nothing is added to the repository or a build (decision D3).
+- Files chosen or dropped in the browser go to a temporary folder of the server first; the
+  commands know them by their path below the data folder. They are deleted after a day.
+- The free online sources (Sweet Home 3D, ambientCG, Poly Haven) are asked by the server, which
+  needs the internet for that. Own catalog servers (feeds) stay with the Windows app: the server
+  does not fetch addresses a browser names. **[call]**
+- Imports, downloads and changes of libraries do not hold up the open homes.
 - Furniture imported on the laptop goes to the libraries of the server. It does not appear on
   the PC; a home carries the models it uses, so a downloaded home is complete.
 - Resources get addresses that change with their content, so browsers can keep them for long.
@@ -297,7 +302,7 @@ Each stage is usable or gives a clear answer on its own.
 | 1 | **Portable core** | The core, the CLI and the tests run on Linux in CI; folders, named pipe and fonts no longer assume Windows; `msh-host` is split off and the Windows app uses it. No visible change |
 | 2 | **Server and editor** | Start page, open, edit, save, upload, download, catalog, reconnecting, recovery, installation as a web app. The laptop is usable for planning |
 | 3 | **Viewer for the phone** | Section 6.3, also in the installed web app |
-| 4 | **The rest of the editor** | Imports, library editor, all exports, printing, photos, videos, separate 3D window |
+| 4 | **Imports and libraries** | Models, textures, background images and libraries from the device, the free online sources, the library editor |
 | 5 | **MCP over the network** | Section 7.6 |
 
 **Measurements of stage 0.** The reference is the largest home the user really works on; they
