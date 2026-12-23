@@ -22,7 +22,7 @@ mod shared;
 
 pub use catalog::{CatalogDto, CatalogItemDto, LibraryDto, StagedModel};
 pub use document::{ActiveDoc, HomePatch, HomeUpdate, HomeView};
-pub use execute::{NOT_OPEN, perf_on, take_perf};
+pub use execute::{Lane, NOT_OPEN, lane, perf_on, take_perf};
 pub use recovery::RecoveryInfo;
 pub use resources::{LibraryStore, Resource};
 

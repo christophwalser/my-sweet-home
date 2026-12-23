@@ -142,7 +142,10 @@ pub fn of(command: &str) -> Option<Access> {
 }
 
 /// Whether a command that may be run over the network must not run with these parameters: a feed
-/// is any address or file its user names, and the server would read it for them.
+/// is any address or file its user names, and the server would read it for them. Only the known
+/// sources pass, because a parameter can be written in several ways.
 pub fn refused(command: &str, params: &serde_json::Value) -> bool {
-    command.starts_with("online_") && params["source"] == "feed"
+    const FREE_SOURCES: [&str; 3] = ["sh3d", "ambientcg", "polyhaven"];
+    let source = params["source"].as_str();
+    command.starts_with("online_") && !source.is_some_and(|s| FREE_SOURCES.contains(&s))
 }

@@ -72,11 +72,19 @@ fn safe_relative(name: &str) -> Option<PathBuf> {
 }
 
 /// Reads a file the model names. Files that were moved together may all lie next to the model
-/// instead of in their folders.
+/// instead of in their folders, and models made on Windows do not care about upper and lower case.
 fn read_named(dir: &Path, rel: &Path) -> std::io::Result<Vec<u8>> {
-    std::fs::read(dir.join(rel)).or_else(|e| match rel.file_name() {
-        Some(name) => std::fs::read(dir.join(name)).map_err(|_| e),
-        None => Err(e),
+    std::fs::read(dir.join(rel)).or_else(|e| {
+        let lower = |name: &std::ffi::OsStr| name.to_string_lossy().to_lowercase();
+        let wanted = lower(rel.file_name().unwrap_or_default());
+        let folders = [rel.parent().map(|p| dir.join(p)), Some(dir.to_owned())];
+        folders
+            .into_iter()
+            .flatten()
+            .filter_map(|folder| std::fs::read_dir(folder).ok())
+            .flat_map(|entries| entries.filter_map(Result::ok))
+            .find(|entry| lower(&entry.file_name()) == wanted)
+            .map_or(Err(e), |entry| std::fs::read(entry.path()))
     })
 }
 
@@ -226,8 +234,7 @@ fn percent_decode(s: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+            && let Some(Ok(v)) = s.get(i + 1..i + 3).map(|hex| u8::from_str_radix(hex, 16))
         {
             out.push(v);
             i += 3;
@@ -568,6 +575,9 @@ mod tests {
         // All files in one folder, as a browser sends them
         std::fs::rename(dir.join("tex/wood.png"), dir.join("wood.png")).unwrap();
         assert_eq!(collect(&dir.join("box.obj")).unwrap().files, p.files);
+        // Windows does not tell upper and lower case apart, the server does
+        std::fs::rename(dir.join("wood.png"), dir.join("WOOD.PNG")).unwrap();
+        assert_eq!(collect(&dir.join("box.obj")).unwrap().files, p.files);
         let names: Vec<&str> = p.files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["box.obj", "box.mtl", "tex/wood.png"]);
         assert_eq!(p.size_cm, Some([50.0, 80.0, 30.0]));
@@ -606,5 +616,11 @@ mod tests {
     fn placeholder_icon_is_a_png() {
         let png = placeholder_icon();
         assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
+    }
+
+    #[test]
+    fn a_percent_sign_in_a_name_is_no_escape() {
+        assert_eq!(percent_decode("50% ü.png"), "50% ü.png");
+        assert_eq!(percent_decode("a%20b%C3%BC"), "a bü");
     }
 }

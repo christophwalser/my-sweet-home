@@ -11,7 +11,7 @@ export type NamedFile = { name: string; data: Blob };
 /** Number of uploads that run; the page tells while there are any. */
 export const useUploads = create<{ running: number }>(() => ({ running: 0 }));
 
-/** The files of this device by the paths the rest of the program knows. */
+/** The files of this device by the paths the rest of the program knows, in lower case. */
 const chosen = new Map<string, Blob>();
 let localFiles = 0;
 
@@ -24,7 +24,7 @@ export async function storeFiles(files: NamedFile[]): Promise<string[]> {
     for (const { name, data } of files) {
       const path = await uploadFile(name, data, paths[0]?.split("/")[1]);
       // Data made by the page is not needed again
-      if (data instanceof File) chosen.set(path, data);
+      if (data instanceof File) chosen.set(path.toLowerCase(), data);
       paths.push(path);
     }
   } finally {
@@ -35,7 +35,7 @@ export async function storeFiles(files: NamedFile[]): Promise<string[]> {
 
 /** The content of a chosen file. */
 export async function readFile(path: string): Promise<ArrayBuffer> {
-  const file = chosen.get(path.replace(/\\/g, "/"));
+  const file = chosen.get(path.replace(/\\/g, "/").toLowerCase());
   if (!file) throw new Error(`cannot read ${path}`);
   return file.arrayBuffer();
 }
@@ -44,6 +44,10 @@ const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
 
 /** Shows the file dialog of the browser. */
 function ask(accept: string[], multiple: boolean): Promise<File[]> {
+  // The browser shows it only shortly after a click, and else says nothing
+  if (navigator.userActivation?.isActive === false) {
+    return Promise.reject(new Error("the file dialog needs a click"));
+  }
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
@@ -76,7 +80,7 @@ export async function chooseFiles(options: OpenFileOptions, multiple: boolean): 
   if (options.local) {
     return main.map((f) => {
       const path = `local/${++localFiles}/${f.name}`;
-      chosen.set(path, f);
+      chosen.set(path.toLowerCase(), f);
       return path;
     });
   }

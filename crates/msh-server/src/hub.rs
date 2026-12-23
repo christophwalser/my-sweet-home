@@ -11,7 +11,7 @@
 use crate::folders::{Conflict, Error, Folders, HomeFile};
 use msh_core::Registry;
 use msh_core::access::{self, Access};
-use msh_host::{CATALOG_CHANGED_EVENT, HOME_CHANGED_EVENT, Host, NOT_OPEN, Windows};
+use msh_host::{CATALOG_CHANGED_EVENT, HOME_CHANGED_EVENT, Host, Lane, NOT_OPEN, Windows};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -273,8 +273,11 @@ impl Hub {
         self.ensure_open(&mut open, name)?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         let state = || {
-            let state = self.host.state(&key(name));
-            state.ok_or_else(|| Error::Io(NOT_OPEN.into()))
+            let (id, seq) = self
+                .host
+                .state(&key(name))
+                .ok_or_else(|| Error::Io(NOT_OPEN.into()))?;
+            Ok::<_, Error>((id, seq, self.browsers.catalog.load(Ordering::SeqCst)))
         };
         loop {
             let before = state()?;
@@ -283,7 +286,7 @@ impl Hub {
                 "client": id, "server": self.server, "build": self.build,
                 "version": msh_core::app_info().version,
                 "home": name, "id": before.0, "seq": before.1,
-                "catalog": self.browsers.catalog.load(Ordering::SeqCst),
+                "catalog": before.2,
             }});
             let _ = queue.try_send(hello.to_string().into());
             let entry = Entry {
@@ -323,6 +326,22 @@ impl Hub {
         true
     }
 
+    /// Which of the commands of a browser the one in this message must wait for.
+    pub fn lane(&self, text: &str) -> Lane {
+        #[derive(Deserialize)]
+        struct Name {
+            command: String,
+        }
+        #[derive(Deserialize)]
+        struct Named {
+            execute: Name,
+        }
+        match serde_json::from_str::<Named>(text) {
+            Ok(Named { execute }) => msh_host::lane(&execute.command),
+            Err(_) => Lane::Home,
+        }
+    }
+
     /// Runs a message of a browser. The answer waits in its queue behind the changes the
     /// message led to.
     pub fn answer(&self, client: &str, text: &str) {
@@ -349,6 +368,10 @@ impl Hub {
             Some(Access::Editor) => role == Access::Editor,
             _ => false,
         };
+        // A list would be read as the parameters in their order, past all checks by name
+        if !(params.is_object() || params.is_null()) {
+            return Err("the parameters need names".into());
+        }
         let may = may && !access::refused(command, &params);
         let spec = self.registry.get(command).filter(|_| may);
         let spec = spec.ok_or_else(|| format!("'{command}' is not available here"))?;
@@ -687,6 +710,13 @@ impl Hub {
             .move_doc("", "", std::path::Path::new(""), "", nothing);
     }
 
+    /// Runs something while no command can change a library.
+    #[cfg(test)]
+    pub fn instead_of_library_changes(&self, f: impl FnOnce()) {
+        let _held = self.host.changing_libraries();
+        f();
+    }
+
     /// Disconnects the browsers and keeps what is not saved.
     pub fn shut_down(&self) {
         let _open = self.lock();
@@ -896,9 +926,31 @@ mod tests {
     fn catalog_servers_of_the_user_are_not_asked() {
         let (_data, hub) = hub();
         let mut a = Tab::open(&hub, "Haus");
-        let feed = json!({ "source": "feed", "kind": "furniture", "url": "file:///etc/x.json" });
-        let got = a.run("online_search", feed);
-        assert_eq!(got[0]["error"], "'online_search' is not available here");
+        // The second one means the same to the reader of the parameters
+        for source in [json!("feed"), json!({ "feed": null }), json!(null)] {
+            let feed = json!({ "source": source, "kind": "furniture", "url": "x.json" });
+            let got = a.run("online_search", feed);
+            assert_eq!(got[0]["error"], "'online_search' is not available here");
+        }
+    }
+
+    /// A list is read as the parameters in their order, without their names.
+    #[test]
+    fn parameters_without_names_are_refused() {
+        let (data, hub) = hub();
+        let mut a = Tab::open(&hub, "Haus");
+        let target = data.0.join("other.sh3d");
+        for (command, params) in [
+            ("home_save", json!([target])),
+            ("background_image_set", json!([null, target, null, 100])),
+            ("online_search", json!(["feed", "furniture", "", target])),
+            ("home_describe", json!("x")),
+        ] {
+            let got = a.run(command, params);
+            assert_eq!(got[0]["error"], "the parameters need names", "{command}");
+        }
+        assert!(!target.exists());
+        a.ok("home_describe", json!(null));
     }
 
     #[test]

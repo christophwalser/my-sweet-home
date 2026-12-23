@@ -591,8 +591,16 @@ static HISTORY: Mutex<History> = Mutex::new(History {
 
 /// Steps kept for undo.
 const MAX_STEPS: usize = 30;
-/// Size of the copies kept for undo; the last step is kept in any case.
-const MAX_BYTES: u64 = 1 << 30;
+
+/// Size of the copies kept for undo; the last step is kept in any case. The disk of a server is
+/// small.
+fn max_bytes() -> u64 {
+    if crate::folders::is_server() {
+        1 << 30
+    } else {
+        u64::MAX
+    }
+}
 
 /// Name of the folder with the copies in the temporary folder.
 pub const HISTORY_DIR: &str = "msh-library-history";
@@ -677,21 +685,31 @@ pub fn record<T>(
             return Err(e);
         }
     };
-    let mut changes = Vec::new();
-    for (p, b) in paths.iter().zip(before) {
-        changes.push(FileChange {
+    let mut step = Step {
+        label: label.to_owned(),
+        changes: Vec::new(),
+    };
+    let mut complete = true;
+    for (p, before) in paths.iter().zip(before) {
+        let after = snapshot(p, counter());
+        complete &= after.is_ok();
+        step.changes.push(FileChange {
             path: p.clone(),
-            before: b,
-            after: snapshot(p, counter())?,
+            before,
+            after: after.unwrap_or_default(),
         });
     }
     let mut h = HISTORY.lock().unwrap_or_else(|e| e.into_inner());
-    h.undo.push(Step {
-        label: label.to_owned(),
-        changes,
-    });
+    h.undo.push(step);
+    // The change is done, so it is no failure if it cannot be copied (the disk is full). Older
+    // steps would take it back together with theirs: none can be undone any more
     let sizes: Vec<u64> = h.undo.iter().map(Step::size).collect();
-    for old in h.undo.drain(..too_many(&sizes, MAX_STEPS, MAX_BYTES)) {
+    let old = if complete {
+        too_many(&sizes, MAX_STEPS, max_bytes())
+    } else {
+        sizes.len()
+    };
+    for old in h.undo.drain(..old) {
         forget(&old);
     }
     for step in std::mem::take(&mut h.redo) {
@@ -724,7 +742,10 @@ pub fn undo() -> Result<Option<String>, CatalogError> {
     let Some(step) = h.undo.pop() else {
         return Ok(None);
     };
-    apply(&step.changes, false)?;
+    if let Err(e) = apply(&step.changes, false) {
+        h.undo.push(step);
+        return Err(e);
+    }
     let label = step.label.clone();
     h.redo.push(step);
     Ok(Some(label))
@@ -736,7 +757,10 @@ pub fn redo() -> Result<Option<String>, CatalogError> {
     let Some(step) = h.redo.pop() else {
         return Ok(None);
     };
-    apply(&step.changes, true)?;
+    if let Err(e) = apply(&step.changes, true) {
+        h.redo.push(step);
+        return Err(e);
+    }
     let label = step.label.clone();
     h.undo.push(step);
     Ok(Some(label))
@@ -896,6 +920,25 @@ mod tests {
         undo().unwrap();
         undo().unwrap();
         assert!(!path.exists(), "undoing the creation removes the file");
+
+        // An undo that fails can be tried again
+        redo().unwrap();
+        let blocked = path.with_extension("msh-tmp");
+        record("again", std::slice::from_ref(&path), || lib.save()).unwrap();
+        std::fs::create_dir_all(&blocked).unwrap();
+        assert!(undo().is_err());
+        assert_eq!(history_state().0.as_deref(), Some("again"));
+        std::fs::remove_dir(&blocked).unwrap();
+        assert_eq!(undo().unwrap().as_deref(), Some("again"));
+
+        // What happened is no failure, even if it cannot be undone
+        let done = record("copied by nobody", std::slice::from_ref(&path), || {
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            Ok(7)
+        });
+        assert_eq!(done.unwrap(), 7);
+        assert_eq!(history_state(), (None, None));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

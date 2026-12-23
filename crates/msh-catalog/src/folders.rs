@@ -47,6 +47,11 @@ pub fn recovery_dir() -> Option<PathBuf> {
     current().recovery
 }
 
+/// Whether all data lies in one folder of its own, as on a server.
+pub fn is_server() -> bool {
+    current().temp.is_some()
+}
+
 /// Folder for temporary files: that of the system, or `tmp` below the data folder if there is
 /// one. On a server the folder of the system is often kept in memory.
 pub fn temp_dir() -> PathBuf {

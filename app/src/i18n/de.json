@@ -1516,5 +1516,6 @@
   "Only view homes on this device": "Häuser auf diesem Gerät nur ansehen",
   "Uploading…": "Wird hochgeladen…",
   "Choose the files of its materials and textures together with the model.": "Die Dateien der Materialien und Texturen zusammen mit dem Modell auswählen.",
-  "The file is no longer on the server. Choose it again.": "Die Datei ist nicht mehr auf dem Server. Bitte erneut auswählen."
+  "The file is no longer on the server. Choose it again.": "Die Datei ist nicht mehr auf dem Server. Bitte erneut auswählen.",
+  "The browser did not show the file dialog. Choose the import again.": "Der Browser hat den Dateidialog nicht angezeigt. Bitte den Import noch einmal wählen."
 }

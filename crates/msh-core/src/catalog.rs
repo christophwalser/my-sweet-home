@@ -6,7 +6,7 @@ use crate::document::Document;
 use crate::registry::CommandError;
 use msh_catalog::{CatalogKind, FurnitureItem, TextureItem, find_all_libraries, open_library};
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// A furniture item together with its library file.
 #[derive(Debug, Clone)]
@@ -32,7 +32,34 @@ pub struct CatalogIndex {
     pub textures: Vec<TextureEntry>,
 }
 
-static INDEX: RwLock<Option<Arc<CatalogIndex>>> = RwLock::new(None);
+static INDEX: Cached<CatalogIndex> = Cached(RwLock::new((0, None)));
+
+/// A value that is made when it is needed, and the number of times it was forgotten.
+struct Cached<T>(RwLock<(u64, Option<Arc<T>>)>);
+
+impl<T> Cached<T> {
+    fn get(&self, make: impl FnOnce() -> T) -> Arc<T> {
+        let forgotten = {
+            let known = self.0.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some(value) = &known.1 {
+                return value.clone();
+            }
+            known.0
+        };
+        let value = Arc::new(make());
+        let mut known = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        // What was made from something that changed meanwhile is not kept
+        if known.0 == forgotten {
+            known.1 = Some(value.clone());
+        }
+        value
+    }
+
+    fn forget(&self) {
+        let mut known = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        *known = (known.0 + 1, None);
+    }
+}
 
 /// Language of catalog names used by commands (override with `MSH_CATALOG_LANG`).
 fn catalog_lang() -> String {
@@ -42,21 +69,12 @@ fn catalog_lang() -> String {
 impl CatalogIndex {
     /// The catalog index, loading all libraries on first use.
     pub fn get() -> Arc<CatalogIndex> {
-        if let Some(index) = INDEX.read().ok().and_then(|g| g.clone()) {
-            return index;
-        }
-        let index = Arc::new(Self::load());
-        if let Ok(mut g) = INDEX.write() {
-            *g = Some(index.clone());
-        }
-        index
+        INDEX.get(Self::load)
     }
 
     /// Forgets the loaded libraries; the next [`CatalogIndex::get`] reads them again.
     pub fn reload() {
-        if let Ok(mut g) = INDEX.write() {
-            *g = None;
-        }
+        INDEX.forget();
     }
 
     fn load() -> CatalogIndex {
@@ -193,4 +211,22 @@ pub(crate) fn embed_texture(
     let data = msh_catalog::read_resource(&entry.library, &entry.item.image)
         .map_err(|e| CommandError::failed(e.to_string()))?;
     Ok(doc.add_or_reuse_content(data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_changed_while_it_was_read_is_read_again() {
+        let cached = Cached(RwLock::new((0, None)));
+        let old = cached.get(|| {
+            // An import ends while another browser reads the libraries
+            cached.forget();
+            "old"
+        });
+        assert_eq!(*old, "old");
+        assert_eq!(*cached.get(|| "new"), "new");
+        assert_eq!(*cached.get(|| "not made"), "new");
+    }
 }

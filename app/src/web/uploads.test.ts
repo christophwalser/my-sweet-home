@@ -57,7 +57,7 @@ test("a model goes to the server with the files that belong to it", async () => 
     `/api/uploads/wood.png?with=${FOLDER}`,
   ]);
   // The page can read them, also by the paths models use on Windows
-  expect(await textOf(`tmp/${FOLDER}\\wood.png`)).toBe("wood.png");
+  expect(await textOf(`tmp/${FOLDER}\\Wood.PNG`)).toBe("wood.png");
 });
 
 test("one file is asked for where nothing belongs to it", async () => {
@@ -70,6 +70,11 @@ test("a cancelled dialog changes nothing", async () => {
   choose(null);
   expect(await chooseFiles(models, true)).toEqual([]);
   expect(requests).toEqual([]);
+});
+
+test("a dialog the browser would not show is an error", async () => {
+  vi.stubGlobal("navigator", { userActivation: { isActive: false } });
+  await expect(chooseFiles(models, true)).rejects.toThrow("needs a click");
 });
 
 test("a file only the page needs is not sent", async () => {

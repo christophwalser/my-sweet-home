@@ -110,10 +110,11 @@ own network, a laptop edits them. Design and stages:
 - Files for imports go to a folder of their own in `tmp/` first (`PUT /api/uploads/…`, deleted after
   a day); files that belong together, like a model and its textures, into the same one. Browsers name
   such files and the libraries by their path below the data folder; `hub` accepts nothing else, by
-  the kind of path the schema of a command tells. Paths to write to and own catalog servers
+  the kind of path the schema of a command tells, and only parameters with names. Paths to write to and own catalog servers
   (`access::refused`) are refused.
 - Commands that do not need the home (libraries, imports, online catalogs) run beside the open
-  homes (`msh-host/execute.rs`), so a long download holds up nobody. All browsers load the catalog
+  homes and in queues of their own (`Lane` in `msh-host/execute.rs`), so a long download holds up
+  nobody, not even the browser that asked for it. All browsers load the catalog
   again after a change; one that was away sees it by a counter in the first message.
 - An error in the middle of a command can leave the open homes damaged. The server then ends,
   systemd starts it again, and the browsers come back with the recovery copies (written every

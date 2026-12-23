@@ -33,19 +33,26 @@ fn changes_libraries(command: &str) -> bool {
     CHANGES_LIBRARIES.contains(&command)
 }
 
-/// Whether a command does not use the home at all. On a server such a command must not hold up
-/// the open homes: it may ask the internet or copy large files.
-fn needs_no_home(name: &str) -> bool {
-    (name.starts_with("library_") && name != "library_add_from_home")
-        || matches!(
-            name,
-            "furniture_import"
-                | "texture_import"
-                | "catalog_set_category"
-                | "online_search"
-                | "online_download"
-                | "location_search"
-        )
+/// What a command works with. On a server, commands of different lanes do not wait for each other:
+/// asking the internet or copying large files must not hold up the open homes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    /// Uses the home
+    Home,
+    /// Reads or changes only libraries
+    Libraries,
+    /// Only asks the internet
+    Internet,
+}
+
+pub fn lane(command: &str) -> Lane {
+    match command {
+        "online_search" | "online_download" | "location_search" => Lane::Internet,
+        "library_add_from_home" => Lane::Home,
+        "furniture_import" | "texture_import" | "catalog_set_category" => Lane::Libraries,
+        c if c.starts_with("library_") => Lane::Libraries,
+        _ => Lane::Home,
+    }
 }
 
 /// Answer to a command for a home nobody opened.
@@ -131,7 +138,7 @@ impl Host {
             .registry
             .get(name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
-        if self.shared && needs_no_home(name) {
+        if self.shared && lane(name) != Lane::Home {
             return self.run_beside(name, params);
         }
         // `library_add_from_home` changes a library too
@@ -235,7 +242,8 @@ impl Host {
         Ok(result)
     }
 
-    fn changing_libraries(&self) -> MutexGuard<'_, ()> {
+    /// Library commands of a shared host wait while this is held.
+    pub fn changing_libraries(&self) -> MutexGuard<'_, ()> {
         self.changing_libraries
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
