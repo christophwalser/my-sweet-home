@@ -15,9 +15,18 @@ pub struct Data(pub PathBuf);
 impl Data {
     pub fn new() -> Self {
         let tests = std::env::temp_dir().join("msh-tests");
+        std::fs::create_dir_all(&tests).unwrap();
+        // The program uses the folder without links as well
+        let tests = tests.canonicalize().unwrap();
         // For the whole process, so the data of the user is not touched
         msh_catalog::folders::set_data_dir(tests.join(format!("server-{}", std::process::id())));
         Self(tests.join(format!("server-{}", uuid::Uuid::new_v4())))
+    }
+
+    /// The folder the libraries of all tests lie in, for the one test that changes them.
+    pub fn of_the_process() -> Self {
+        drop(Self::new());
+        Self(msh_catalog::folders::data_dir().unwrap())
     }
 
     /// A server on this folder; a second one is the server after a restart.
@@ -38,6 +47,13 @@ impl Data {
 
 impl Drop for Data {
     fn drop(&mut self) {
+        if msh_catalog::folders::data_dir().as_ref() == Some(&self.0) {
+            // The other tests keep their recovery copies here
+            for own in ["homes", "libraries", "tmp"] {
+                let _ = std::fs::remove_dir_all(self.0.join(own));
+            }
+            return;
+        }
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

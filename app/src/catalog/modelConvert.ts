@@ -27,6 +27,20 @@ export const MODEL_EXTENSIONS = [
   "xyz",
   "asc",
 ];
+/** Files of materials, geometry and textures that lie next to models. */
+export const MODEL_PART_EXTENSIONS = [
+  "mtl",
+  "bin",
+  "jpg",
+  "jpeg",
+  "png",
+  "bmp",
+  "gif",
+  "webp",
+  "tga",
+  "tif",
+  "tiff",
+];
 /** Height grids of terrain among them: placed as reference object that replaces the ground. */
 export const TERRAIN_EXTENSIONS = ["xyz", "asc"];
 /** Image files and material packages the texture import accepts. */
@@ -145,22 +159,9 @@ export async function prepareModel(path: string): Promise<string> {
     const scene = new THREE.Scene();
     scene.add(model);
     const glb = (await new GLTFExporter().parseAsync(scene, { binary: true })) as ArrayBuffer;
-    const target = await platform.tempFile(`msh-import-${Date.now()}.glb`);
-    await api.saveFile(target, new Uint8Array(glb));
+    const [target] = await platform.storeFiles([{ name: "model.glb", data: new Blob([glb]) }]);
     return target;
   } finally {
     for (const u of urls.values()) URL.revokeObjectURL(u);
   }
-}
-
-/** Writes dropped files into a new temporary folder; returns their paths in that folder. */
-export async function saveDroppedFiles(files: File[]): Promise<string[]> {
-  const dir = `msh-drop-${Date.now()}`;
-  const paths: string[] = [];
-  for (const f of files) {
-    const target = await platform.tempFile(dir, f.name);
-    await api.saveFile(target, new Uint8Array(await f.arrayBuffer()));
-    paths.push(target);
-  }
-  return paths;
 }

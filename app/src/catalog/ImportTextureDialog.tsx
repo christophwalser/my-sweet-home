@@ -67,10 +67,14 @@ export default function ImportTextureDialog({
   useDialogEscape(dialog, onClose, { guard: true, busy });
 
   const choose = async () => {
-    const chosen = await platform.openFile({
-      filters: [{ name: t("Images and material packages"), extensions: TEXTURE_EXTENSIONS }],
-    });
-    if (chosen) await load(chosen);
+    try {
+      const chosen = await platform.openFile({
+        filters: [{ name: t("Images and material packages"), extensions: TEXTURE_EXTENSIONS }],
+      });
+      if (chosen) await load(chosen);
+    } catch (e) {
+      setStatus(errorText(e));
+    }
   };
 
   const doImport = async () => {

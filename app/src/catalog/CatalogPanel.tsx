@@ -388,7 +388,7 @@ function CatalogPanel() {
     }
   };
   const hasFiles = (e: React.DragEvent) =>
-    platform.can.files && e.dataTransfer.types.includes("Files");
+    platform.can.imports && e.dataTransfer.types.includes("Files");
   const onDrop = async (e: React.DragEvent) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
@@ -547,7 +547,7 @@ function CatalogPanel() {
       }}
       onDrop={(e) => void onDrop(e)}
       title={
-        platform.can.files
+        platform.can.imports
           ? t("Drop 3D models, images or libraries here to import them")
           : undefined
       }
@@ -581,7 +581,7 @@ function CatalogPanel() {
             aria-label={t("Search catalog")}
           />
           <div className="catalog-tools">
-            {platform.can.files && (
+            {platform.can.imports && (
               <>
                 <button
                   type="button"

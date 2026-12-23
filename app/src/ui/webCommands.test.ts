@@ -60,8 +60,11 @@ describe("menus of the browser", () => {
     for (const missing of ["file.print", "file.close", "file.exit", "file.recent.clear"]) {
       expect(ids).not.toContain(missing);
     }
-    for (const missing of ["view3d.detach", "view3d.photo", "furniture.import", "view.scale.100"]) {
+    for (const missing of ["view3d.detach", "view3d.photo", "view3d.video", "view.scale.100"]) {
       expect(ids).not.toContain(missing);
+    }
+    for (const has of ["furniture.import", "furniture.libraries", "plan.backgroundImport"]) {
+      expect(ids).toContain(has);
     }
     for (const own of ["file.save", "file.saveAs", "file.download", "file.discard"]) {
       expect(ids).toContain(own);
@@ -73,7 +76,7 @@ describe("menus of the browser", () => {
     const lines = MENUS.map((m) => outline(m.entries()));
     for (const line of lines) expect(line).not.toMatch(/^\||\|$|\| \||: \]|\[[^:]*: \|/);
     expect(lines[0]).toBe(
-      "file.new file.open | file.save file.saveAs file.download file.discard | file.preferences",
+      "file.new file.open | file.save file.saveAs file.download file.discard | [Import: furniture.import plan.backgroundImport] | file.preferences",
     );
   });
 

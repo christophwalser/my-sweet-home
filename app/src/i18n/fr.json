@@ -1513,5 +1513,8 @@
   "Back to the list of homes": "Retour à la liste des maisons",
   "Tap: put the person there · drag the dot: turn it": "Toucher : placer la personne · faire glisser le point : la tourner",
   "Open homes in the editor on this device": "Ouvrir les maisons dans l’éditeur sur cet appareil",
-  "Only view homes on this device": "Seulement regarder les maisons sur cet appareil"
+  "Only view homes on this device": "Seulement regarder les maisons sur cet appareil",
+  "Uploading…": "Envoi en cours…",
+  "Choose the files of its materials and textures together with the model.": "Choisissez les fichiers des matériaux et des textures en même temps que le modèle.",
+  "The file is no longer on the server. Choose it again.": "Le fichier n’est plus sur le serveur. Choisissez-le à nouveau."
 }

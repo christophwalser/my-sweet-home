@@ -39,6 +39,8 @@ export type Hello = {
   /** State of the home that the next changes apply to */
   id: number;
   seq: number;
+  /** Number of changes of the libraries since the start of the server */
+  catalog: number;
 };
 
 type Options = {
@@ -63,6 +65,7 @@ export class Connection {
   private state: ConnectionState = "connecting";
   private closed = false;
   private server: string | null = null;
+  private catalog = 0;
   private attempt = 0;
   private nextId = 1;
   private readonly waiting = new Map<number, Waiting>();
@@ -135,6 +138,9 @@ export class Connection {
     const has = this.o.state();
     const same = this.server === hello.server && has?.id === hello.id && has.seq === hello.seq;
     this.o.onHello(hello);
+    // The libraries changed while this page was away
+    const missed = this.server !== hello.server || this.catalog !== hello.catalog;
+    if (this.server !== null && missed) this.o.onEvent("catalog-changed", null);
     if (!same) {
       this.early = [];
       let home: OpenedHome;
@@ -153,6 +159,7 @@ export class Connection {
       if (this.socket !== socket) return;
     }
     this.server = hello.server;
+    this.catalog = hello.catalog;
     this.attempt = 0;
     this.tell("online");
     this.pinging = setInterval(() => this.ping(), PING_MS);

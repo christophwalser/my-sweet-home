@@ -483,7 +483,7 @@ export default function PreferencesDialog({
                   options={LANGUAGES.map((l) => [l.id, l.id === "system" ? t(l.label) : l.label])}
                   onChange={setLanguage}
                 />
-                {platform.can.files && (
+                {platform.can.imports && (
                   <Check
                     label={t("Online catalogs")}
                     hint={t(

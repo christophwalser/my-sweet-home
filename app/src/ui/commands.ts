@@ -779,7 +779,7 @@ const LIST: Command[] = [
   {
     id: "plan.backgroundImport",
     label: t("Import background image…"),
-    needs: "files",
+    needs: "imports",
     icon: "background",
     keywords: "floor plan pdf scan",
     enabled: hasHome,
@@ -982,7 +982,7 @@ const LIST: Command[] = [
   {
     id: "furniture.import",
     label: t("Import into the library…"),
-    needs: "files",
+    needs: "imports",
     icon: "import",
     hint: t("Import 3D models, textures, libraries, online items or furniture of the home"),
     keywords:
@@ -992,7 +992,7 @@ const LIST: Command[] = [
   {
     id: "furniture.libraries",
     label: t("Libraries…"),
-    needs: "files",
+    needs: "imports",
     icon: "library",
     hint: t("Edit furniture and texture libraries: items, categories, names"),
     keywords: "sh3f sh3t catalog edit category rename library editor",

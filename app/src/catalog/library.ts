@@ -195,8 +195,7 @@ export function itemMenu(
       action: ctx.favorite.toggle,
     });
   }
-  // Libraries are edited where their files are
-  if (!lib || !platform.can.files) return entries;
+  if (!lib || !platform.can.imports) return entries;
   if (entries.length > 0) entries.push({ separator: true });
   return [...entries, ...itemsMenu([{ item, lib }], categories, ctx)];
 }

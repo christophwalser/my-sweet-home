@@ -21,6 +21,13 @@ export type OpenFileOptions = {
   directory?: boolean;
   title?: string;
   filters?: FileFilter[];
+  /**
+   * Extensions of files that belong to the chosen one, like the textures of a model. The desktop
+   * app finds them next to it; in the browser the user chooses them together.
+   */
+  related?: string[];
+  /** Only the page reads the file: the browser does not send it to the server */
+  local?: boolean;
 };
 export type SaveFileOptions = { defaultPath?: string; filters?: FileFilter[] };
 
@@ -32,8 +39,10 @@ export interface Platform {
   kind: "desktop" | "web";
   /** What the program can do here; the interface leaves out what needs more. */
   can: {
-    /** Choose files and folders of the machine that runs the core */
+    /** Choose files and folders of the machine that runs the core, and write there */
     files: boolean;
+    /** Import models, pictures and libraries, and edit the libraries */
+    imports: boolean;
     /** Open several windows that know each other */
     windows: boolean;
     /** Scale the whole window */
@@ -68,11 +77,11 @@ export interface Platform {
   onCloseRequested(mayClose: () => Promise<boolean>): Promise<() => void>;
   openWindow(label: string, options: WindowOptions): OtherWindow;
   findWindow(label: string): Promise<OtherWindow | null>;
-  /** Asks for one file or folder; null: cancelled. */
+  /** Asks for one file or folder; null: cancelled. Fails if the file cannot be sent. */
   openFile(options: OpenFileOptions): Promise<string | null>;
   openFiles(options: OpenFileOptions): Promise<string[]>;
   /** Asks where to save; null: cancelled. */
   saveFile(options: SaveFileOptions): Promise<string | null>;
-  /** A path for a temporary file; `parts` are folders and the name of the file. */
-  tempFile(...parts: string[]): Promise<string>;
+  /** Writes the files into one new temporary folder; returns their paths. */
+  storeFiles(files: { name: string; data: Blob }[]): Promise<string[]>;
 }

@@ -5,6 +5,7 @@
 
 import { api } from "../api";
 import { t } from "../i18n";
+import { platform } from "../platform";
 import { askConfirm } from "../ui/ask";
 import { type DialogName, useUi } from "../ui/uiStore";
 import { modelQueue } from "./importQueue";
@@ -12,7 +13,6 @@ import {
   extensionOf,
   LIBRARY_EXTENSIONS,
   MODEL_EXTENSIONS,
-  saveDroppedFiles,
   TEXTURE_EXTENSIONS,
 } from "./modelConvert";
 
@@ -36,7 +36,7 @@ export function askReplaceLibrary(name: string): Promise<boolean> {
 /** Imports the dropped files. */
 export async function importDroppedFiles(files: File[]): Promise<ImportResult> {
   if (files.length === 0) return { message: "", steps: 0 };
-  return importFiles(await saveDroppedFiles(files));
+  return importFiles(await platform.storeFiles(files.map((f) => ({ name: f.name, data: f }))));
 }
 
 /**

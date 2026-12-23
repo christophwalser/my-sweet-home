@@ -71,6 +71,15 @@ fn safe_relative(name: &str) -> Option<PathBuf> {
         .then_some(p)
 }
 
+/// Reads a file the model names. Files that were moved together may all lie next to the model
+/// instead of in their folders.
+fn read_named(dir: &Path, rel: &Path) -> std::io::Result<Vec<u8>> {
+    std::fs::read(dir.join(rel)).or_else(|e| match rel.file_name() {
+        Some(name) => std::fs::read(dir.join(name)).map_err(|_| e),
+        None => Err(e),
+    })
+}
+
 /// Reads the model at `path` with all files it needs.
 pub fn collect(path: &Path) -> Result<ModelPackage, ModelError> {
     let ext = path
@@ -113,7 +122,7 @@ fn add_file(files: &mut Vec<(String, Vec<u8>)>, dir: &Path, name: &str) {
     if files.iter().any(|(n, _)| n.eq_ignore_ascii_case(&key)) {
         return;
     }
-    if let Ok(data) = std::fs::read(dir.join(&rel)) {
+    if let Ok(data) = read_named(dir, &rel) {
         files.push((key, data));
     }
 }
@@ -290,7 +299,10 @@ fn convert_gltf(path: &Path, dir: &Path) -> Result<ModelPackage, ModelError> {
         } else {
             let rel = safe_relative(&percent_decode(uri))
                 .ok_or_else(|| ModelError::Gltf(format!("invalid resource path {uri}")))?;
-            read(&dir.join(rel))
+            read_named(dir, &rel).map_err(|source| ModelError::Io {
+                path: dir.join(rel),
+                source,
+            })
         }
     };
     let mut buffers = Vec::new();
@@ -553,6 +565,9 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("tex/wood.png"), placeholder_icon()).unwrap();
         let p = collect(&dir.join("box.obj")).unwrap();
+        // All files in one folder, as a browser sends them
+        std::fs::rename(dir.join("tex/wood.png"), dir.join("wood.png")).unwrap();
+        assert_eq!(collect(&dir.join("box.obj")).unwrap().files, p.files);
         let names: Vec<&str> = p.files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["box.obj", "box.mtl", "tex/wood.png"]);
         assert_eq!(p.size_cm, Some([50.0, 80.0, 30.0]));

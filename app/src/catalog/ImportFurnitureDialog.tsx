@@ -19,9 +19,21 @@ import { parseLength } from "../units";
 import { disposeObject, loadModelUncached } from "../view3d/models";
 import CategoryField from "./CategoryField";
 import { originPlacement } from "./importPlacement";
-import { extensionOf, MODEL_EXTENSIONS, prepareModel, TERRAIN_EXTENSIONS } from "./modelConvert";
+import {
+  extensionOf,
+  MODEL_EXTENSIONS,
+  MODEL_PART_EXTENSIONS,
+  prepareModel,
+  TERRAIN_EXTENSIONS,
+} from "./modelConvert";
 
-type Staged = { id: number; main: string; sizeCm: [number, number, number] | null; path: string };
+type Staged = {
+  id: number;
+  main: string;
+  sizeCm: [number, number, number] | null;
+  /** The file that is imported, for some formats a converted one */
+  path: string;
+};
 
 /** Units a model can be in, with their centimeters; "auto" is what the file suggests. */
 const UNITS: { value: string; cm: number; label: () => string }[] = [
@@ -243,10 +255,15 @@ export default function ImportFurnitureDialog({
   };
 
   const chooseModel = async () => {
-    const chosen = await platform.openFile({
-      filters: [{ name: t("3D models"), extensions: MODEL_EXTENSIONS }],
-    });
-    if (chosen) await loadModel(chosen);
+    try {
+      const chosen = await platform.openFile({
+        filters: [{ name: t("3D models"), extensions: MODEL_EXTENSIONS }],
+        related: MODEL_PART_EXTENSIONS,
+      });
+      if (chosen) await loadModel(chosen);
+    } catch (e) {
+      setStatus(errorText(e));
+    }
   };
 
   const loadModel = async (chosen: string): Promise<Loaded | null> => {
@@ -254,7 +271,8 @@ export default function ImportFurnitureDialog({
     setStatus(t("Loading model…"));
     try {
       // FBX and VRML are converted to GLB in the app first
-      const s = await api.modelStage(await prepareModel(chosen));
+      const path = await prepareModel(chosen);
+      const s = await api.modelStage(path);
       const model = await loadModelUncached(stageResourceUrl(s.id, s.main));
       const t = three.current;
       if (!t) return null;
@@ -290,7 +308,7 @@ export default function ImportFurnitureDialog({
       setElevation("0");
       turned.current = false;
       const loaded: Loaded = {
-        staged: { ...s, path: chosen },
+        staged: { ...s, path },
         name: fileStem(chosen),
         size: extent ? [extent.x * cm, extent.z * cm, extent.y * cm] : [0, 0, 0],
         reference: isTerrain,
@@ -585,6 +603,11 @@ export default function ImportFurnitureDialog({
                 </button>
               )}
             </div>
+            {!several && platform.can.server && (
+              <p className="muted small">
+                {t("Choose the files of its materials and textures together with the model.")}
+              </p>
+            )}
             {staged && (
               <div
                 className="prop-actions"

@@ -4,7 +4,6 @@
 
 import { t } from "../i18n";
 import { type BackgroundImage, backgroundScale } from "../model";
-import { platform } from "../platform";
 import { useStore } from "../store";
 import { useUi } from "../ui/uiStore";
 
@@ -21,8 +20,6 @@ export default function BackgroundImageSection({
   const level = levelId ? { level: levelId } : {};
   const hidden = background?.visible === false;
 
-  // Without files there is nothing to choose an image from
-  if (!background && !platform.can.files) return null;
   return (
     <>
       <h2>{t("Background image")}</h2>
@@ -39,15 +36,13 @@ export default function BackgroundImageSection({
         </p>
       )}
       <div className="prop-actions">
-        {platform.can.files && (
-          <button
-            type="button"
-            onClick={() => openDialog("backgroundImport")}
-            title={t("Choose an image or PDF page, set its scale and origin")}
-          >
-            {background ? t("Replace…") : t("Import…")}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => openDialog("backgroundImport")}
+          title={t("Choose an image or PDF page, set its scale and origin")}
+        >
+          {background ? t("Replace…") : t("Import…")}
+        </button>
         {background && (
           <>
             <button

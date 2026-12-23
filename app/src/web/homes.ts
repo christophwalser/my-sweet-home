@@ -1,6 +1,6 @@
 // The homes on the server, over HTTP (routes in crates/msh-server/src/web.rs).
 
-import type { CatalogData } from "../api";
+import type { CatalogData, StagedModel } from "../api";
 import type { OpenedHome } from "../model";
 import { LOST } from "./connection";
 
@@ -49,11 +49,15 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
 
 const get = async <T>(url: string) => (await (await request(url)).json()) as T;
 
-/** Sends a change; resolves with the name of the home after it. */
-async function post(url: string, body: Record<string, unknown> = {}): Promise<string> {
+async function postJson(url: string, body: Record<string, unknown>): Promise<unknown> {
   const headers = { "content-type": "application/json" };
   const response = await request(url, { method: "POST", headers, body: JSON.stringify(body) });
-  return ((await response.json()) as { name: string }).name;
+  return response.json();
+}
+
+/** Sends a change; resolves with the name of the home after it. */
+async function post(url: string, body: Record<string, unknown> = {}): Promise<string> {
+  return ((await postJson(url, body)) as { name: string }).name;
 }
 
 const at = (home: string, what = "") => `/api/homes/${encodeURIComponent(home)}${what}`;
@@ -82,6 +86,18 @@ export const homes = {
   catalog: (lang: string) => get<CatalogData>(`/api/catalog?lang=${encodeURIComponent(lang)}`),
   health: () => get<{ version: string; build: string }>("/api/health"),
 };
+
+/** Sends a file for an import, into the folder `folder` of the server if given; its path there. */
+export async function uploadFile(name: string, data: Blob, folder?: string): Promise<string> {
+  const url = `/api/uploads/${encodeURIComponent(name)}${folder ? `?with=${folder}` : ""}`;
+  const response = await request(url, { method: "PUT", body: data });
+  return ((await response.json()) as { path: string }).path;
+}
+
+/** Collects an uploaded model for the preview of its import. */
+export async function stageModel(path: string): Promise<StagedModel> {
+  return (await postJson("/api/stage", { path })) as StagedModel;
+}
 
 /** Address of the page of a home. */
 export function homeAddress(name: string): string {

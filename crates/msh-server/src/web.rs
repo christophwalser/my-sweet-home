@@ -84,6 +84,8 @@ pub fn router(hub: Arc<Hub>, config: Config) -> Router {
         .route("/api/homes/{name}/discard", post(discard))
         .route("/api/homes/{name}/save-as", post(save_as))
         .route("/api/catalog", get(catalog))
+        .route("/api/stage", post(stage))
+        .route("/api/uploads/{name}", put(upload_file))
         .route("/res/{kind}/{key}/{*entry}", get(resource))
         .route("/small/{kind}/{key}/{*entry}", get(small_resource))
         .merge(page)
@@ -195,6 +197,8 @@ impl Error {
             Self::Missing => "missing",
             Self::Exists => "exists",
             Self::Unreadable(_) => "unreadable",
+            Self::Gone => "gone",
+            Self::Model(_) => "model",
             Self::Io(_) => "io",
         }
     }
@@ -204,9 +208,9 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let status = match self {
             Self::Name => StatusCode::BAD_REQUEST,
-            Self::Missing => StatusCode::NOT_FOUND,
+            Self::Missing | Self::Gone => StatusCode::NOT_FOUND,
             Self::Exists => StatusCode::CONFLICT,
-            Self::Unreadable(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Unreadable(_) | Self::Model(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let body = json!({ "error": self.to_string(), "code": self.code() });
@@ -347,6 +351,44 @@ async fn upload(
     Ok(name_of(&name))
 }
 
+#[derive(Deserialize)]
+struct FileUpload {
+    /// Folder of a file uploaded before
+    with: Option<String>,
+}
+
+/// A file for an import. The answer is the path the commands take.
+async fn upload_file(
+    State(app): State<App>,
+    UrlPath(name): UrlPath<String>,
+    Query(FileUpload { with }): Query<FileUpload>,
+    body: Body,
+) -> Result<Response, Error> {
+    let place = move |hub: &Hub| hub.folders().new_file_upload(&name, with.as_deref());
+    let (file, shown) = work(&app, place).await?;
+    if let Err(e) = receive(&file, body).await {
+        let _ = tokio::fs::remove_file(&file).await;
+        return Err(e.into());
+    }
+    Ok((
+        StatusCode::CREATED,
+        json_text(json!({ "path": shown }).to_string()),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct Stage {
+    path: String,
+}
+
+async fn stage(
+    State(app): State<App>,
+    Json(Stage { path }): Json<Stage>,
+) -> Result<Response, Error> {
+    work(&app, move |hub| hub.stage(&path)).await.map(json_text)
+}
+
 async fn receive(file: &std::path::Path, body: Body) -> std::io::Result<()> {
     let mut file = tokio::io::BufWriter::new(tokio::fs::File::create(file).await?);
     let mut parts = body.into_data_stream();
@@ -400,7 +442,7 @@ async fn catalog(
         .map(json_text)
 }
 
-/// `/res/doc/…` and `/res/lib/…`, see `msh_host::Host::resource`.
+/// `/res/doc/…`, `/res/lib/…` and `/res/stage/…`, see `msh_host::Host::resource`.
 async fn resource(State(app): State<App>, uri: Uri) -> Response {
     resource_answer(find_resource(&app, "/res", uri).await)
 }
@@ -448,7 +490,8 @@ async fn in_turn<T: Send + 'static>(
 async fn find_resource(app: &App, prefix: &'static str, uri: Uri) -> Option<Resource> {
     let found = work(app, move |hub| {
         let path = uri.path().strip_prefix(prefix).unwrap_or_default();
-        let public = path.starts_with("/doc/") || path.starts_with("/lib/");
+        let kinds = ["/doc/", "/lib/", "/stage/"];
+        let public = kinds.iter().any(|k| path.starts_with(k));
         Ok(public.then(|| hub.resource(path)).flatten())
     });
     found.await.ok().flatten()
@@ -920,6 +963,66 @@ mod tests {
         assert!(!r.status().is_success());
         assert_eq!(std::fs::read_dir(data.0.join("tmp")).unwrap().count(), 0);
         assert_eq!(data.walls("homes/Haus.sh3d"), 0);
+    }
+
+    async fn upload_part(app: &Router, name: &str, with: &str, body: Vec<u8>) -> Response {
+        let uri = format!("/api/uploads/{}{with}", encoded(name));
+        let request = request(Method::PUT, &uri).header("origin", "https://homes.test");
+        call(app, request, body).await
+    }
+
+    #[tokio::test]
+    async fn files_of_one_model_lie_side_by_side() {
+        let (_data, _hub, app) = server();
+        let obj = "mtllib Stuhl ä.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 1\nusemtl a\nf 1 2 3\n";
+        let r = upload_part(&app, "Stuhl.obj", "", obj.into()).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let path = json(r).await["path"].as_str().unwrap().to_owned();
+        let with = format!("?with={}", path.split('/').nth(1).unwrap());
+        let mtl = b"newmtl a\nKd 1 0 0\n".to_vec();
+        let r = upload_part(&app, "Stuhl ä.mtl", &with, mtl).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let r = change(&app, Method::POST, "/api/stage", json!({ "path": path })).await;
+        let staged = json(r).await;
+        assert_eq!(staged["files"].as_array().unwrap().len(), 2);
+        let r = get(
+            &app,
+            &format!(
+                "/res/stage/{}/{}",
+                staged["id"],
+                staged["main"].as_str().unwrap()
+            ),
+        )
+        .await;
+        // The numbers start again with the server
+        assert_eq!(header(&r, "cache-control"), "no-cache");
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn uploads_stay_in_their_folder() {
+        let (data, _hub, app) = server();
+        for name in ["../x.obj", "..", "a/b.obj", "a\\b.obj"] {
+            let r = upload_part(&app, name, "", vec![1]).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{name}");
+        }
+        for with in [
+            "?with=..",
+            "?with=",
+            "?with=0123456789abcdef0123456789abcdef",
+        ] {
+            let r = upload_part(&app, "x.obj", with, vec![1]).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{with}");
+        }
+        let r = change(
+            &app,
+            Method::POST,
+            "/api/stage",
+            json!({ "path": "homes/Haus.sh3d" }),
+        )
+        .await;
+        assert_eq!(json(r).await["code"], "gone");
+        assert_eq!(std::fs::read_dir(data.0.join("tmp")).unwrap().count(), 0);
     }
 
     #[tokio::test]

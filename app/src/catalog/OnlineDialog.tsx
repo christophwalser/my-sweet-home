@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { api } from "../api";
 import { errorText } from "../errorText";
 import { formatNumber, t } from "../i18n";
+import { platform } from "../platform";
 import { type CatalogFeed, usePreferences } from "../preferences";
 import { useDialogEscape } from "../ui/dialogEscape";
 import Icon from "../ui/Icon";
@@ -116,7 +117,8 @@ export default function OnlineDialog({ onClose }: { onClose: () => void }) {
 
   const sources: SourceTab[] = [
     ...BUILT_IN,
-    ...feeds.map((f) => ({
+    // A server asks no addresses that a browser names
+    ...(platform.can.files ? feeds : []).map((f) => ({
       key: `feed:${f.id}`,
       label: f.name || t("Catalog"),
       kinds: ["furniture", "textures"] as Kind[],
@@ -276,14 +278,16 @@ export default function OnlineDialog({ onClose }: { onClose: () => void }) {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className="link-button online-add"
-                onClick={() => openDialog("preferences", "catalogs", "online")}
-                title={t("Add the catalog server of your organization")}
-              >
-                {t("Add catalog…")}
-              </button>
+              {platform.can.files && (
+                <button
+                  type="button"
+                  className="link-button online-add"
+                  onClick={() => openDialog("preferences", "catalogs", "online")}
+                  title={t("Add the catalog server of your organization")}
+                >
+                  {t("Add catalog…")}
+                </button>
+              )}
             </div>
             <div className="online-bar">
               <div className="segmented" role="tablist" aria-label={t("Kind")}>
