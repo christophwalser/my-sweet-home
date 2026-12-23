@@ -107,6 +107,14 @@ own network, a laptop edits them. Design and stages:
   open homes: all browsers with the same home share one document and one undo history, get each
   change through their own queue, and the update always comes before the answer to the command.
   `web` is HTTP (list, upload, download, resources by content) and the WebSocket.
+- Files for imports go to a folder of their own in `tmp/` first (`PUT /api/uploads/…`, deleted after
+  a day); files that belong together, like a model and its textures, into the same one. Browsers name
+  such files and the libraries by their path below the data folder; `hub` accepts nothing else, by
+  the kind of path the schema of a command tells. Paths to write to and own catalog servers
+  (`access::refused`) are refused.
+- Commands that do not need the home (libraries, imports, online catalogs) run beside the open
+  homes (`msh-host/execute.rs`), so a long download holds up nobody. All browsers load the catalog
+  again after a change; one that was away sees it by a counter in the first message.
 - An error in the middle of a command can leave the open homes damaged. The server then ends,
   systemd starts it again, and the browsers come back with the recovery copies (written every
   minute).

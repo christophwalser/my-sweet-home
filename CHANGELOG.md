@@ -18,8 +18,10 @@ All notable changes to this project are documented in this file. The format foll
 - The command line tool can be built for Linux.
 - Browser version for the home network: `msh-server` runs in a container and keeps the homes, the
   editor runs in the browser and can be installed as a web app. Several browsers can edit a home at
-  the same time. It has no login and must not be reachable from the internet. Imports, exports, the
-  library editor, printing, photos and videos are not in it yet (`deploy/server/SETUP.md`).
+  the same time. It has no login and must not be reachable from the internet
+  (`deploy/server/SETUP.md`). Models, textures, background images and libraries can be imported from
+  the device or the free online catalogs, and libraries edited. Exports, printing, photos and videos
+  stay with the app for Windows.
 - Viewer for phones in the browser version: plan, 3D view and virtual visit by touch, for looking
   only. A tap on the plan puts the person of the visit there. It shows changes made in an editor as
   they happen and loads pictures in a smaller size.
@@ -30,6 +32,10 @@ All notable changes to this project are documented in this file. The format foll
   its threshold covers the wall under it.
 - `SHA256SUMS.txt` of a release names the installer as it is downloaded, so `sha256sum --check`
   finds it.
+- FBX and VRML models can be imported again: the import used the original file instead of the
+  converted one.
+- Textures and materials of a model are also found right next to it when the model names them in
+  another folder.
 - Exports to PNG and PDF use another font when neither Segoe UI nor Arial is installed, instead of
   leaving out all texts.
 - Closing a home ends the photos, videos and 3D exports the CLI or an AI agent waits for, instead of

@@ -197,7 +197,8 @@ My Sweet Home läuft auch auf einem Server zu Hause. Seine Adresse öffnet die L
 - Ein Haus, das in mehreren Browsern offen ist, zeigt jede Änderung in allen; jeder behält seine eigene Ansicht.
 - **Datei › Herunterladen** holt das Haus als Datei für die App oder für Sweet Home 3D.
 - **Handys** bekommen einen Viewer, der nichts ändert: **Plan**, **3D-Ansicht** und **Rundgang**. Ein Finger verschiebt den Plan oder dreht die 3D-Ansicht, zwei Finger zoomen, und der runde Stick verschiebt die Ansicht oder geht. Ein Tippen auf den Plan stellt die Person des Rundgangs dorthin, Ziehen an ihrem Punkt dreht sie. Der Link unter der Liste der Häuser wechselt auf diesem Gerät zwischen Viewer und Editor.
-- Importe, Bibliotheken, Drucken, Exporte, Fotos und Videos gibt es nur in der App für Windows. Der Zoom des Browsers bestimmt die Größe der Oberfläche.
+- **Importieren** und **Bibliotheken** arbeiten mit Dateien dieses Geräts; sie kommen in die Bibliotheken des Servers, für alle Browser. Materialien und Texturen eines Modells zusammen mit ihm auswählen, oder alle seine Dateien auf den Katalog ziehen.
+- Drucken, Exporte, Fotos, Videos und eigene Online-Kataloge gibt es nur in der App für Windows. Der Zoom des Browsers bestimmt die Größe der Oberfläche.
 
 # Automatisierung
 

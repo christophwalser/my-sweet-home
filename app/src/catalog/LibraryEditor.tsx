@@ -1118,10 +1118,11 @@ export default function LibraryEditor({
   const importOnStart = useRef(importing);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the libraries are known
   useEffect(() => {
-    if (!importOnStart.current || !lib) return;
+    // `lib` is chosen a moment after the libraries are read; there may be none
+    if (!importOnStart.current || !data || (!lib && libraries.length > 0)) return;
     importOnStart.current = false;
     void importFromFiles();
-  }, [lib]);
+  }, [lib, data]);
 
   const sel = selected?.item ?? null;
   const v = details?.values ?? {};

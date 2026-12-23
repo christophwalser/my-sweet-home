@@ -197,7 +197,8 @@ My Sweet Home also runs on a server at home. Its address opens the list of homes
 - A home that is open in several browsers shows every change in all of them; each keeps its own view.
 - **File › Download** gets the home as a file for the app or for Sweet Home 3D.
 - **Phones** get a viewer that changes nothing: **Plan**, **3D view** and **Virtual visit**. One finger moves the plan or turns the 3D view, two fingers zoom, and the round stick moves the view or walks. A tap on the plan puts the person of the visit there, and dragging its dot turns it. The link below the list of homes switches between viewer and editor on this device.
-- Imports, libraries, printing, exports, photos and videos are only in the app for Windows. The zoom of the browser sets the size of the user interface.
+- **Import** and **Libraries** work with files of this device; they go to the libraries of the server, for all browsers. Choose the materials and textures of a model together with it, or drop all its files onto the catalog.
+- Printing, exports, photos, videos and own online catalogs are only in the app for Windows. The zoom of the browser sets the size of the user interface.
 
 # Automation
 

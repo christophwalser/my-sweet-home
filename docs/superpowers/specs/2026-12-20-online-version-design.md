@@ -480,3 +480,19 @@ home; afterwards the user tried it on the real phone, without problems:
 
 The figures before are from the real phone, the others from Edge. The editor gains from the shared
 addresses too: 24 MB of equal pictures are no longer loaded twice, it loads 33 MB.
+
+## 17. Results of stage 4
+
+Done on 2026-12-23: imports and libraries in the browser (sections 6.2 and 7.4). Exports, printing,
+photos, videos and the separate 3D window stay with the Windows app.
+
+Tried in Edge with two browsers on one home:
+
+- A library, an OBJ model with material and texture, a VRML model, a texture dropped onto the
+  catalog and a background image. The other browser shows them without loading the page again.
+- The free online sources are listed, own catalog servers are not. Downloading an item was not
+  tried, only its way from the temporary folder into the library (tests).
+- Without a connection an import ends with a message and changes nothing.
+
+Textures in folders of their own (`textures/wood.png`) arrive without the folder; the import now
+looks right next to the model as well. This also helps the Windows app.
