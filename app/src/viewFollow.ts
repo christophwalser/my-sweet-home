@@ -27,9 +27,19 @@ function poseKey(opened: OpenedHome, role: CameraRole): string {
   return a ? JSON.stringify([a.x, a.y, a.z, a.yaw, a.pitch, a.field_of_view]) : "";
 }
 
+/**
+ * Number of the view of `next`. A new one starts with another home. A page of a server
+ * (`onServer`) shows one home for good: when the server loaded it anew, e.g. while a phone
+ * slept, only its `id` is another one.
+ */
+export function viewOf(prev: OpenedHome | null, next: OpenedHome, onServer: boolean): number {
+  const before = prev?.view ?? 0;
+  return prev && (onServer || prev.id === next.id) ? before : before + 1;
+}
+
 /** `prev`: the state before with its `follow`; `own`: this window made the change. */
 export function followView(prev: OpenedHome | null, next: OpenedHome, own: boolean): ViewFollow {
-  const follow = prev?.id === next.id ? prev.follow : undefined;
+  const follow = prev?.view === next.view ? prev?.follow : undefined;
   if (!prev || !follow) {
     return {
       moves: next.cameraMoves,

@@ -115,6 +115,13 @@ own network, a laptop edits them. Design and stages:
 - The frontend has one module `platform` with two implementations: `desktop` (Tauri) and `web`
   (WebSocket). `platform.can` says what there is; commands name what they need, and what is not
   there is not offered. The start page (`app/src/web`) lists the homes.
+- Phones get the viewer (`app/src/viewer`) instead of the editor: its own page around the same 3D
+  view, and a plan of its own that shares the drawing code. It connects as `role=viewer`, for which
+  the server runs only a short list of reading commands. `web/device.ts` chooses the page; a link
+  on the start page overrides it for the device.
+- The viewer loads its resources from `/small/…`: pictures of at most 1024 pixels, made by the
+  server when asked for (`pictures.rs`). Files that do not arrive are asked for again (`reach.ts`). Equal pictures of a home have one address
+  (`msh-host/addresses.rs`), so every browser loads them once.
 - The page is installable. Its service worker keeps no homes and no program, only the page that
   says the server cannot be reached.
 - `scripts/build-server.ps1` builds the Linux package in Docker, `scripts/deploy-server.ps1`

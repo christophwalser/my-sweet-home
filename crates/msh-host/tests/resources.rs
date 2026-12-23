@@ -321,15 +321,56 @@ fn addresses_of_new_content_come_with_the_change() {
     let patch = execute("background_image_set", image);
     let resources = patch["resources"].as_object().unwrap();
     assert_eq!(resources.len(), 1);
+    assert_eq!(patch["copies"], json!({}));
     let (entry, address) = resources.iter().next().unwrap();
     let address = format!("/doc/{}/{entry}", address.as_str().unwrap());
     assert_eq!(host.resource(&address).unwrap().content_type, "image/png");
-    assert!(execute("wall_add", wall).get("resources").is_none());
+    let patch = execute("wall_add", wall);
+    assert!(patch.get("resources").is_none());
+    assert!(patch.get("copies").is_none());
 }
 
 /// A PNG of one pixel as base64.
 fn one_pixel() -> &'static str {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+}
+
+/// Models bring their own copies of the same textures: browsers load only the first one.
+#[test]
+fn equal_pictures_are_named() {
+    let Some(root) = isolated("equal_pictures_are_named") else {
+        return;
+    };
+    let wood = [&PNG[..], b"wood"].concat();
+    let stone = [&PNG[..], b"stone"].concat();
+    let photo = [&[0xFF, 0xD8, 0xFF, 0xE0][..], b"photo"].concat();
+    let mut files: Vec<(&str, &[u8])> = vec![
+        ("3/b.png", &wood),
+        ("1/a.png", &wood),
+        ("2/a.png", &stone),
+        ("2/wood.png", &wood),
+        ("4/photo.jpg", &photo),
+        ("5/photo", &photo),
+        // Models look for files next to them: these keep their own address
+        ("1/x.mtl", b"newmtl a"),
+        ("2/x.mtl", b"newmtl a"),
+    ];
+    let host = shared();
+    let copies = |host: &Host| {
+        serde_json::to_value(host.current(Some("home:Haus")).unwrap()).unwrap()["copies"].clone()
+    };
+    open_shared(&host, &root, &files);
+    assert_eq!(
+        copies(&host),
+        json!({ "2/wood.png": "1/a.png", "3/b.png": "1/a.png", "5/photo": "4/photo.jpg" })
+    );
+    // Without the first one the next takes its place
+    files.remove(1);
+    open_shared(&host, &root, &files);
+    assert_eq!(
+        copies(&host),
+        json!({ "3/b.png": "2/wood.png", "5/photo": "4/photo.jpg" })
+    );
 }
 
 #[test]

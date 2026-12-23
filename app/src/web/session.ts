@@ -57,9 +57,12 @@ export function execute(command: string, params: Record<string, unknown>): Promi
   return connection?.execute(command, params) ?? Promise.reject(LOST);
 }
 
-function openSocket(home: string): WebSocket {
+/** What a page may do: a viewer only looks, the server refuses everything else. */
+export type Role = "editor" | "viewer";
+
+function openSocket(home: string, role: Role): WebSocket {
   const server = window.location.origin.replace(/^http/, "ws");
-  return new WebSocket(`${server}/ws?role=editor&home=${encodeURIComponent(home)}`);
+  return new WebSocket(`${server}/ws?role=${role}&home=${encodeURIComponent(home)}`);
 }
 
 /**
@@ -69,11 +72,12 @@ function openSocket(home: string): WebSocket {
 export function startSession(
   home: string,
   state: () => { id: number; seq?: number } | null,
+  role: Role = "editor",
 ): () => void {
   useSession.setState({ ...NONE, home });
   let build: string | null = null;
   const started = new Connection(home, {
-    open: openSocket,
+    open: (name) => openSocket(name, role),
     load: homes.load,
     state,
     onHello: (hello) => {

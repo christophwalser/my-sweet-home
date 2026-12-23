@@ -2831,8 +2831,10 @@ name = "msh-server"
 version = "0.2.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "clap",
  "futures-util",
+ "image",
  "msh-catalog",
  "msh-core",
  "msh-host",

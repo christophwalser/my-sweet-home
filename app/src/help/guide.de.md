@@ -196,6 +196,7 @@ My Sweet Home läuft auch auf einem Server zu Hause. Seine Adresse öffnet die L
 - Der Server behält ungespeicherte Änderungen. Ein geschlossener Tab oder eine unterbrochene Verbindung kostet nichts: Haus wieder öffnen und weitermachen. **Speichern** schreibt die Datei, **Datei › Änderungen verwerfen** kehrt zu ihr zurück.
 - Ein Haus, das in mehreren Browsern offen ist, zeigt jede Änderung in allen; jeder behält seine eigene Ansicht.
 - **Datei › Herunterladen** holt das Haus als Datei für die App oder für Sweet Home 3D.
+- **Handys** bekommen einen Viewer, der nichts ändert: **Plan**, **3D-Ansicht** und **Rundgang**. Ein Finger verschiebt den Plan oder dreht die 3D-Ansicht, zwei Finger zoomen, und der runde Stick verschiebt die Ansicht oder geht. Ein Tippen auf den Plan stellt die Person des Rundgangs dorthin, Ziehen an ihrem Punkt dreht sie. Der Link unter der Liste der Häuser wechselt auf diesem Gerät zwischen Viewer und Editor.
 - Importe, Bibliotheken, Drucken, Exporte, Fotos und Videos gibt es nur in der App für Windows. Der Zoom des Browsers bestimmt die Größe der Oberfläche.
 
 # Automatisierung

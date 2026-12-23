@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Pt } from "../model";
 import { WALL_OPENING_PROPERTY } from "../plan2d/stair";
 import { makeHome, makeLevel, makePiece, makeWall, roundPt, straightShape } from "../testFixtures";
@@ -11,6 +12,7 @@ import {
   levelOfEye,
   stairTopAt,
   VISITOR_RADIUS,
+  VisitorControls,
 } from "./visitor";
 
 const flat = (_level: string | null) => 0;
@@ -180,5 +182,119 @@ describe("floors and staircases", () => {
   it("prefers the steps of the model when they are loaded", () => {
     const c = { ...buildColliders(home, [], elevation), stepSurfaces: () => [17, 34, 51] };
     expect(groundAt(c, [0, 100], 170, 20)).toBe(34);
+  });
+});
+
+describe("levels close to each other", () => {
+  const levels = (...heights: number[]) =>
+    makeHome({ levels: heights.map((h, i) => makeLevel("abc"[i], h)) });
+
+  it("stays on the shown one of two levels at the same height", () => {
+    const home = levels(0, 0);
+    expect(levelOfEye(home, 170, "a")).toBe("a");
+    expect(levelOfEye(home, 170, "b")).toBe("b");
+  });
+
+  it("stays on the shown level while one stands on its floor", () => {
+    // A floor one meter higher is reached with the eyes, not with the feet
+    const home = levels(0, 100);
+    expect(levelOfEye(home, 170, "a")).toBe("a");
+    expect(levelOfEye(home, 270, "a")).toBe("b");
+  });
+
+  it("changes on the stairs as before", () => {
+    const home = levels(0, 250);
+    expect(levelOfEye(home, 300, "a")).toBe("a");
+    expect(levelOfEye(home, 320, "a")).toBe("b");
+    expect(levelOfEye(home, 320, "b")).toBe("b");
+    expect(levelOfEye(home, 300, "b")).toBe("a");
+    expect(levelOfEye(home, 170, "gone")).toBe("a");
+  });
+});
+
+describe("VisitorControls on a touch screen", () => {
+  let now = 0;
+  let frames: ((t: number) => void)[] = [];
+  const handlers = new Map<string, (e: unknown) => void>();
+  const dom = {
+    tabIndex: 0,
+    focus() {},
+    setPointerCapture() {},
+    hasPointerCapture: () => false,
+    addEventListener: (name: string, f: (e: unknown) => void) => handlers.set(name, f),
+    removeEventListener() {},
+  } as unknown as HTMLElement;
+  const run = (seconds: number) => {
+    for (let i = 0; i < seconds * 50; i++) {
+      now += 20;
+      for (const f of frames.splice(0)) f(now);
+    }
+  };
+  const visitor = () => {
+    const v = new VisitorControls(new THREE.PerspectiveCamera(), dom);
+    v.enabled = true;
+    return v;
+  };
+  beforeEach(() => {
+    now = 0;
+    frames = [];
+    vi.stubGlobal("window", { setTimeout: () => 0 });
+    vi.stubGlobal("requestAnimationFrame", (f: (t: number) => void) => frames.push(f));
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("walks while the stick is pushed and stops when it is let go", () => {
+    const v = visitor();
+    v.setWalk(1, 0);
+    run(1);
+    const full = v.pose.y;
+    expect(full).toBeGreaterThan(20);
+    v.setWalk(0, 0);
+    run(1);
+    expect(v.pose.y).toBe(full);
+    expect(frames).toHaveLength(0);
+  });
+
+  it("walks slower when the stick is pushed less", () => {
+    const fast = visitor();
+    fast.setWalk(1, 0);
+    run(1);
+    fast.setWalk(0, 0);
+    const slow = visitor();
+    slow.setWalk(0.5, 0);
+    run(1);
+    expect(slow.pose.y / fast.pose.y).toBeCloseTo(0.5, 1);
+  });
+
+  it("stands still after the visit ended with the stick still pushed", () => {
+    const v = visitor();
+    v.setWalk(1, 0);
+    run(0.5);
+    v.enabled = false;
+    run(0.5);
+    const { y } = v.pose;
+    // The page takes the stick away: it is let go then
+    v.setWalk(0, 0);
+    v.enabled = true;
+    run(0.5);
+    expect(v.pose.y).toBe(y);
+    expect(frames).toHaveLength(0);
+  });
+
+  it("looks around with the first finger only", () => {
+    const v = visitor();
+    const send = (type: string, pointerId: number, clientX: number) =>
+      handlers.get(type)?.({ button: 0, pointerId, clientX, clientY: 0 });
+    send("pointerdown", 1, 100);
+    send("pointerdown", 2, 500);
+    send("pointermove", 2, 600);
+    expect(v.pose.yaw).toBe(0);
+    send("pointerup", 2, 600);
+    send("pointermove", 1, 110);
+    expect(v.pose.yaw).toBeCloseTo(0.04, 6);
   });
 });

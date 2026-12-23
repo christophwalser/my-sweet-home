@@ -22,6 +22,9 @@ import { usePreferences } from "../preferences";
 import { poseParams, useStore, type ViewMode } from "../store";
 import Icon from "../ui/Icon";
 import { useUi } from "../ui/uiStore";
+import Stick from "../viewer/Stick";
+import { groundMove } from "../viewer/touch";
+import { useViewer } from "../viewer/viewerStore";
 import { followView } from "../viewFollow";
 import { buildAnnotations } from "./annotations";
 import {
@@ -35,7 +38,14 @@ import {
   visibleLevels,
   WallGeometryCache,
 } from "./buildScene";
-import { applyPose, type CameraPose, cameraDirection, cameraPose, verticalFov } from "./camera";
+import {
+  applyPose,
+  type CameraPose,
+  cameraDirection,
+  cameraPose,
+  longSideFov,
+  verticalFov,
+} from "./camera";
 import { buildDoorsteps } from "./doorsteps";
 import { buildGlb } from "./gltfExport";
 import type { Lens } from "./lens";
@@ -186,7 +196,8 @@ function syncShadowMap(c: {
 /** The view is shown in the separate 3D window (which has no tool bar). */
 const IN_OWN_WINDOW = platform.windowLabel.startsWith(VIEW3D_PREFIX);
 
-export default function View3D() {
+/** `viewer`: for looking only, on a touch screen (nothing can be selected, moved or set). */
+export default function View3D({ viewer = false }: { viewer?: boolean }) {
   const opened = useStore((s) => s.opened);
   const levelId = useStore((s) => s.selectedLevel);
   const viewMode = useStore((s) => s.viewMode);
@@ -195,7 +206,8 @@ export default function View3D() {
   const parallel = useUi((s) => s.parallel);
   const section = useUi((s) => s.section);
   const selection = useStore((s) => s.selection);
-  const quality = usePreferences((s) => s.quality3d);
+  const chosenQuality = usePreferences((s) => s.quality3d);
+  const quality = viewer ? "low" : chosenQuality;
   const dialog = useUi((s) => s.dialog);
   const openDialog = useUi((s) => s.openDialog);
   const closeDialog = useUi((s) => s.closeDialog);
@@ -258,10 +270,11 @@ export default function View3D() {
     const container = containerRef.current;
     if (!container) return;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(pixelRatio(usePreferences.getState().quality3d));
+    const quality = viewer ? "low" : usePreferences.getState().quality3d;
+    renderer.setPixelRatio(pixelRatio(quality));
     // Textures seen at flat angles (floors, walls) stay sharp and do not flicker
     THREE.Texture.DEFAULT_ANISOTROPY = anisotropy(
-      usePreferences.getState().quality3d,
+      quality,
       renderer.capabilities.getMaxAnisotropy(),
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -282,11 +295,12 @@ export default function View3D() {
     const outline = new SelectionOutline();
     scene.add(outline.group);
     const visitor = new VisitorControls(camera, renderer.domElement);
+    visitor.longSide = viewer;
     const content = new THREE.Group();
     const lamps = new THREE.Group();
     const sun = new THREE.DirectionalLight(0xffffff, SUN_INTENSITY);
     sun.position.copy(DEFAULT_SUN_DIRECTION).multiplyScalar(3000);
-    const shadowSize = SHADOW_MAP_SIZE[usePreferences.getState().quality3d];
+    const shadowSize = SHADOW_MAP_SIZE[quality];
     sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 1;
@@ -383,6 +397,9 @@ export default function View3D() {
         frame = requestAnimationFrame(render);
       }
     };
+    // A phone takes the graphics card away from pages in the background. three.js sets it up
+    // again, but draws nothing
+    renderer.domElement.addEventListener("webglcontextrestored", requestRender);
     // The perspective camera follows the parallel one: points of view, photos and the
     // camera stored in the home use it
     const syncPerspective = () => {
@@ -633,7 +650,7 @@ export default function View3D() {
       return d;
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || e.target !== renderer.domElement) return;
+      if (viewer || e.button !== 0 || e.target !== renderer.domElement) return;
       press = { x: e.clientX, y: e.clientY };
       const { opened: current, selection: ids } = useStore.getState();
       if (!current || ids.length === 0 || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -827,7 +844,10 @@ export default function View3D() {
       const h = Math.max(1, container.clientHeight);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      camera.fov = verticalFov(state.hfov, camera.aspect);
+      camera.fov = (visitor.enabled && viewer ? longSideFov : verticalFov)(
+        state.hfov,
+        camera.aspect,
+      );
       camera.updateProjectionMatrix();
       const half = (ortho.top - ortho.bottom) / 2;
       ortho.left = -half * camera.aspect;
@@ -843,6 +863,7 @@ export default function View3D() {
       ro.disconnect();
       cancelAnimationFrame(frame);
       cancelAnimationFrame(pivotAnimation);
+      renderer.domElement.removeEventListener("webglcontextrestored", requestRender);
       renderer.domElement.removeEventListener("pointerenter", onEnter);
       renderer.domElement.removeEventListener("pointerleave", onLeave);
       renderer.domElement.removeEventListener("dblclick", onDoubleClick);
@@ -865,10 +886,11 @@ export default function View3D() {
       renderer.domElement.remove();
       ctx.current = null;
     };
-  }, []);
+  }, [viewer]);
 
   // Rebuild the scene when the home or the selected level changes
   const lastDocId = useRef<number | null>(null);
+  const lastView = useRef<number | undefined>(undefined);
   useEffect(() => {
     const c = ctx.current;
     if (!c) return;
@@ -877,7 +899,8 @@ export default function View3D() {
     c.renderLater = lastDocId.current === (opened?.id ?? null);
     if (lastDocId.current !== (opened?.id ?? null)) {
       // Models of the previous home are no longer needed
-      clearModelCache();
+      if (lastView.current !== opened?.view) clearModelCache();
+      lastView.current = opened?.view;
       c.walls.clear();
       c.pieces.clear();
       c.parts.clear();
@@ -1278,7 +1301,9 @@ export default function View3D() {
     if (opened && viewMode === "observer") {
       const home = opened.home;
       const observer = home.cameras.find((cam) => cam.attrs.role === "observerCamera");
-      const pose = poses.current.observer ?? useStore.getState().visitorPose;
+      // The person of the viewer may have been put elsewhere since the last visit
+      const pose =
+        useViewer.getState().person ?? poses.current.observer ?? useStore.getState().visitorPose;
       const viewer = pose
         ? new THREE.Vector3(pose.x, pose.z, pose.y)
         : observer
@@ -1302,12 +1327,12 @@ export default function View3D() {
   const userMoved = useRef(false);
   /** Views of both modes kept while the home is open, and the stored cameras last seen */
   const poses = useRef<{
-    home: number | null;
+    view: number | undefined;
     observer: CameraPose | null;
     aerial: { pose: CameraPose; target: THREE.Vector3 } | null;
     seen: Record<string, string>;
     moves: number;
-  }>({ home: null, observer: null, aerial: null, seen: {}, moves: 0 });
+  }>({ view: undefined, observer: null, aerial: null, seen: {}, moves: 0 });
   const modeRef = useRef<ViewMode | null>(null);
   /** Level the visitor was on, to move it along when another level is selected */
   const lastLevel = useRef<string | null | undefined>(undefined);
@@ -1322,7 +1347,7 @@ export default function View3D() {
       stairTop === null
         ? null
         : current.home.levels.find((l) => Math.abs(l.attrs.elevation - stairTop) < 1)?.attrs.id;
-    const level = ahead ?? levelOfEye(current.home, pose.z);
+    const level = ahead ?? levelOfEye(current.home, pose.z, selectedLevel);
     if (level && level !== selectedLevel) {
       lastLevel.current = level;
       useStore.getState().selectLevel(level);
@@ -1344,8 +1369,8 @@ export default function View3D() {
     const follow = opened.follow ?? followView(null, opened, true);
     const observer = viewMode === "observer";
     let modeChanged = modeRef.current !== viewMode;
-    if (P.home !== opened.id) {
-      P.home = opened.id;
+    if (P.view !== opened.view) {
+      P.view = opened.view;
       P.observer = null;
       P.aerial = null;
       P.seen = {};
@@ -1368,9 +1393,11 @@ export default function View3D() {
     // same place again, or changed when another home state was loaded
     const moved = follow.moves !== P.moves;
     P.moves = follow.moves;
-    const external = stored !== undefined && (moved || P.seen[role] !== follow[role]);
+    // The person of the viewer: only this device moves it
+    const person = viewer && observer ? useViewer.getState().person : null;
+    const external = !person && stored !== undefined && (moved || P.seen[role] !== follow[role]);
     P.seen[role] = follow[role];
-    const local = observer ? P.observer : P.aerial;
+    const local = observer ? (person ?? P.observer) : P.aerial;
 
     if (observer) {
       let pose: CameraPose | null = null;
@@ -1397,9 +1424,9 @@ export default function View3D() {
         }
       }
       if (!pose) return;
-      if (external && opened.home.levels.length > 1) {
+      if ((external || person) && opened.home.levels.length > 1) {
         // Show the level of the point of view in the plan (without moving the visitor)
-        const level = levelOfEye(opened.home, pose.z);
+        const level = levelOfEye(opened.home, pose.z, levelId);
         if (level && level !== levelId) {
           lastLevel.current = level;
           useStore.getState().selectLevel(level);
@@ -1435,7 +1462,7 @@ export default function View3D() {
     c.camera.fov = verticalFov(c.hfov, c.camera.aspect);
     c.camera.updateProjectionMatrix();
     c.place(c.camera.position.clone(), c.controls.target.clone());
-  }, [opened, viewMode, levelId]);
+  }, [opened, viewMode, levelId, viewer]);
 
   // The visitor goes with the selected level (Sweet Home 3D's "adjust elevation to level")
   useEffect(() => {
@@ -1727,20 +1754,59 @@ export default function View3D() {
     [],
   );
 
+  // Viewer: the stick moves the aerial view over the ground while it is pushed
+  const aerialStick = useRef({ forward: 0, side: 0 });
+  const aerialFrame = useRef(0);
+  const moveAerial = (forward: number, side: number) => {
+    aerialStick.current = { forward, side };
+    if (aerialFrame.current || (!forward && !side)) return;
+    let last = performance.now();
+    const step = (now: number) => {
+      aerialFrame.current = 0;
+      const c = ctx.current;
+      const stick = aerialStick.current;
+      if (!c?.controls.enabled || (!stick.forward && !stick.side)) return;
+      const seconds = Math.min(0.1, Math.max(0, now - last) / 1000);
+      last = now;
+      const { position, matrixWorld } = c.camera;
+      const { target } = c.controls;
+      const right: [number, number] = [matrixWorld.elements[0], matrixWorld.elements[2]];
+      const [x, z] = groundMove(right, position.distanceTo(target), stick, seconds);
+      position.x += x;
+      position.z += z;
+      target.x += x;
+      target.z += z;
+      userMoved.current = true;
+      c.controls.update();
+      c.requestRender();
+      aerialFrame.current = requestAnimationFrame(step);
+    };
+    aerialFrame.current = requestAnimationFrame(step);
+  };
+
   return (
     <>
       <div className="view3d-canvas" ref={containerRef} />
       <div className="view3d-pivot" ref={pivotRef}>
         <Icon name="zoomfit" size={22} />
       </div>
-      {opened && viewMode === "observer" && (
+      {viewer && opened && viewMode === "observer" && (
+        <Stick
+          label={t("Walk")}
+          onMove={(forward, side) => ctx.current?.visitor.setWalk(forward, side)}
+        />
+      )}
+      {viewer && opened && viewMode !== "observer" && (
+        <Stick label={t("Move the view")} right onMove={moveAerial} />
+      )}
+      {!viewer && opened && viewMode === "observer" && (
         <div className="view3d-hint">
           {t(
             "Drag to look around · W A S D: walk · Q / E: down / up · Shift: faster · wheel: zoom",
           )}
         </div>
       )}
-      {opened && viewMode !== "observer" && (
+      {!viewer && opened && viewMode !== "observer" && (
         <div className="view3d-hint">
           {t("Click: select · drag: turn · right-drag: move · wheel: zoom · double-click: pivot")}
         </div>
@@ -1768,7 +1834,7 @@ export default function View3D() {
           <Icon name="zoomfit" size={18} />
         </button>
       )}
-      {opened && (
+      {!viewer && opened && (
         <ViewpointsMenu
           onSettings={() => (settingsOpen ? closeDialog() : openDialog("settings3d"))}
           thumbnails={(poses) => ctx.current?.thumbnails(poses) ?? []}

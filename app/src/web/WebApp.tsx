@@ -1,6 +1,8 @@
-// The pages of the server: the list of homes, or the editor with the home of the address.
+// The pages of the server: the list of homes, or the home of the address in the editor or, on
+// phones, in the viewer.
 
-import { lazy } from "react";
+import { lazy, useState } from "react";
+import { viewerHere } from "./device";
 import { homeOfAddress } from "./homes";
 import StartPage from "./StartPage";
 
@@ -9,9 +11,13 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("no service worker", e));
 }
 
+// Each device loads only its own page
 const Editor = lazy(() => import("./Editor"));
+const Viewer = lazy(() => import("../viewer/ViewerApp"));
 
 export default function WebApp() {
   const home = homeOfAddress(window.location.pathname);
-  return home === null ? <StartPage /> : <Editor home={home} />;
+  const [viewer] = useState(viewerHere);
+  if (home === null) return <StartPage />;
+  return viewer ? <Viewer home={home} /> : <Editor home={home} />;
 }

@@ -91,6 +91,18 @@ describe("cameras", () => {
     expect(verticalFov(Math.PI / 2, 2)).toBeCloseTo((2 * Math.atan(0.5) * 180) / Math.PI);
   });
 
+  it("shows things equally large on a phone held upright and across", () => {
+    const pose = { x: 0, y: 0, z: 170, yaw: 0, pitch: 0, fov: 1.1 };
+    // Height in pixels of something 1 m high, 5 m away
+    const height = (width: number, screen: number) => {
+      const camera = new THREE.PerspectiveCamera(60, width / screen);
+      applyPose(camera, pose, true);
+      const top = new THREE.Vector3(0, 270, 500).project(camera);
+      return (top.y * screen) / 2;
+    };
+    expect(height(400, 800)).toBeCloseTo(height(800, 400));
+  });
+
   it("gets back the pose it applied", () => {
     const camera = new THREE.PerspectiveCamera(60, 16 / 9);
     const pose = { x: 120, y: -40, z: 170, yaw: 0.7, pitch: 0.2, fov: 1.1 };

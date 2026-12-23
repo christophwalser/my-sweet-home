@@ -10,10 +10,14 @@ import { ColladaLoader } from "three/examples/jsm/loaders/ColladaLoader.js";
 import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { TDSLoader } from "three/examples/jsm/loaders/TDSLoader.js";
-import { docResourceUrl } from "../api";
+import { docResourceUrl, firstCopyUrl } from "../api";
 import type { Piece, Texture } from "../model";
 import { DEFAULT_MATERIALS } from "./defaultMaterials";
+import { reach, Unreachable } from "./reach";
 import { boxProjectedUvs, cachedTexture, clearTextureCache } from "./textures";
+
+// Models bring their own copies of the same textures: only the first one is loaded
+THREE.DefaultLoadingManager.setURLModifier(firstCopyUrl);
 
 const cache = new Map<string, Promise<THREE.Object3D>>();
 /**
@@ -87,6 +91,10 @@ function loadModel(url: string): Promise<THREE.Object3D> {
       return obj;
     });
     cache.set(url, p);
+    // The next load may have more luck
+    p.catch((e) => {
+      if (e instanceof Unreachable && cache.get(url) === p) cache.delete(url);
+    });
   }
   return p;
 }
@@ -110,7 +118,7 @@ function withNormals(obj: THREE.Object3D): THREE.Object3D {
 }
 
 async function fetchAndParseRaw(url: string): Promise<THREE.Object3D> {
-  const res = await fetch(url);
+  const res = await reach(url);
   if (!res.ok) throw new Error(`model not found: ${url}`);
   const buffer = await res.arrayBuffer();
   const base = url.slice(0, url.lastIndexOf("/") + 1);
@@ -146,8 +154,8 @@ async function withoutMissingTextures(mtl: string, base: string): Promise<string
   await Promise.all(
     [...files].map(async (file) => {
       const url = base + file.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
-      const res = await fetch(url).catch(() => null);
-      if (!res?.ok) missing.add(file);
+      const res = await reach(firstCopyUrl(url));
+      if (!res.ok) missing.add(file);
     }),
   );
   if (missing.size === 0) return mtl;
@@ -159,7 +167,7 @@ async function parseObj(text: string, base: string): Promise<THREE.Object3D> {
   const mtllib = /^mtllib\s+(.+)$/m.exec(text)?.[1]?.trim();
   if (mtllib) {
     try {
-      const res = await fetch(base + mtllib.split("/").map(encodeURIComponent).join("/"));
+      const res = await reach(base + mtllib.split("/").map(encodeURIComponent).join("/"));
       if (!res.ok) throw new Error("MTL file not found");
       const mtlText = await withoutMissingTextures(await res.text(), base);
       const mtlLoader = new MTLLoader();
@@ -168,7 +176,8 @@ async function parseObj(text: string, base: string): Promise<THREE.Object3D> {
       const materials = mtlLoader.parse(mtlText, base);
       materials.preload();
       loader.setMaterials(materials);
-    } catch {
+    } catch (e) {
+      if (e instanceof Unreachable) throw e;
       // Missing MTL file: fall back to the default materials below
     }
   }

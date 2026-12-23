@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { platform } from "../platform";
 import { boxProjectedUvs, cachedTexture, texturePending } from "./textures";
 
 /** UV of vertex `i` of a geometry. */
@@ -75,5 +76,53 @@ describe("cachedTexture", () => {
     expect(tex.image).toBe(image);
     await vi.waitFor(() => expect(texturePending(tex)).toBe(false));
     spy.mockRestore();
+  });
+});
+
+describe("a picture that could not be loaded", () => {
+  const pixels = { width: 4, height: 4 };
+  const answer = (server: boolean, status: number | null) => {
+    vi.useFakeTimers();
+    vi.spyOn(platform, "can", "get").mockReturnValue({ ...platform.can, server });
+    const load = vi
+      .spyOn(THREE.ImageLoader.prototype, "loadAsync")
+      .mockRejectedValueOnce(new Error("error event"))
+      .mockResolvedValue(pixels as never);
+    const fetched = vi.fn(async () => {
+      if (status === null && fetched.mock.calls.length < 3) throw new TypeError("no connection");
+      return new Response(null, { status: status ?? 200 });
+    });
+    vi.stubGlobal("fetch", fetched);
+    return { load, fetched };
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("comes when the connection to the server is back", async () => {
+    answer(true, null);
+    const shown = vi.fn();
+    const tex = cachedTexture("lost.jpg", shown);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown).toHaveBeenCalled();
+    expect(tex.image).toBe(pixels);
+  });
+
+  it("is not asked for again if it does not exist", async () => {
+    const { load } = answer(true, 404);
+    const tex = cachedTexture("none.jpg");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(texturePending(tex)).toBe(false);
+  });
+
+  it("is not asked for again in the desktop app", async () => {
+    const { load, fetched } = answer(false, 200);
+    cachedTexture("desktop.jpg");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(fetched).not.toHaveBeenCalled();
   });
 });

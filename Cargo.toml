@@ -26,6 +26,7 @@ tower-http = { version = "0.7", features = ["fs", "compression-gzip"] }
 uuid = { version = "1.29", features = ["v4"] }
 resvg = "0.47"
 base64 = "0.23"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tiff", "gif", "bmp"] }
 anyhow = "1"
 thiserror = "2"
 quick-xml = "0.42"

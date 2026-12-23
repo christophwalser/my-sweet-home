@@ -60,13 +60,7 @@ import {
   MIN_CHAIN_DISTANCE,
   selectedChain,
 } from "./dimensionStyle";
-import {
-  drawPlan,
-  type PlanColors,
-  type PlanInput,
-  planBounds,
-  type ViewTransform,
-} from "./drawPlan";
+import { drawPlan, type PlanInput, planBounds, type ViewTransform } from "./drawPlan";
 import { type Dock, type DropPreview, dropPreview } from "./dropPreview";
 import { gridAnchor, gridOffset, setPlanScale, snapGridStep } from "./gridSnap";
 import { drawGuides, guideAt, guidesInRect, levelGuides, movedGuides } from "./guides";
@@ -117,6 +111,7 @@ import {
   VISITOR_PICK_RADIUS,
   visitorHandlePos,
 } from "./overlay";
+import { DARK, LIGHT } from "./planColors";
 import { edgeOffset } from "./roomEdit";
 import { drawRuler, type RulerColors } from "./rulers";
 import { usePointer } from "./StatusBar";
@@ -134,34 +129,6 @@ import { dropElevation } from "./support";
 import { type SurfaceTarget, surfaceAt } from "./surfaces";
 import TextEditor, { type TextEdit } from "./TextEditor";
 import { topView } from "./topView";
-
-const LIGHT: PlanColors = {
-  background: "#ffffff",
-  grid: "#eef0f3",
-  wallFill: "#6b6f76",
-  wallStroke: "#3a3d42",
-  roomFill: "#808080",
-  roomStroke: "#4b5058",
-  furnitureStroke: "#4b5058",
-  text: "#1c2026",
-  dimension: "#2f6fde",
-  section: "#0f766e",
-  roof: "#b45309",
-};
-
-const DARK: PlanColors = {
-  background: "#1b1d21",
-  grid: "#24272c",
-  wallFill: "#9aa0a8",
-  wallStroke: "#c8ccd2",
-  roomFill: "#4a4d52",
-  roomStroke: "#8a8f96",
-  furnitureStroke: "#aab0b8",
-  text: "#e6e8eb",
-  dimension: "#6c9cf2",
-  section: "#5eead4",
-  roof: "#fdba74",
-};
 
 const LIGHT_RULER: RulerColors = {
   background: "#f4f5f7",
@@ -951,7 +918,7 @@ export default function PlanView() {
   }, [fitRequest]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: fit only on home/level change
   useEffect(() => {
-    const key = `${opened?.id ?? ""}:${levelId ?? ""}`;
+    const key = `${opened?.view ?? ""}:${levelId ?? ""}`;
     if (fitKey.current !== key) {
       fitKey.current = key;
       userMoved.current = false;
@@ -2991,7 +2958,11 @@ function visitorInPlan(
     pose = { x: c.x, y: c.y, z: c.z, yaw: c.yaw, fov: c.field_of_view };
   }
   // Only on the level the visitor stands on
-  if (levels.length > 1 && input.levelId && levelOfEye(input.home, pose.z) !== input.levelId) {
+  if (
+    levels.length > 1 &&
+    input.levelId &&
+    levelOfEye(input.home, pose.z, input.levelId) !== input.levelId
+  ) {
     return null;
   }
   return pose;

@@ -555,6 +555,11 @@ const PATHS = {
       <path d="m6 9 6 6 6-6" />
     </>
   ),
+  chevleft: (
+    <>
+      <path d="M15 6l-6 6 6 6" />
+    </>
+  ),
   chevright: (
     <>
       <path d="m9 6 6 6-6 6" />

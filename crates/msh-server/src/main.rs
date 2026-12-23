@@ -5,6 +5,7 @@
 
 mod folders;
 mod hub;
+mod pictures;
 #[cfg(test)]
 mod testing;
 mod web;

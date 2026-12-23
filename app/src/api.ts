@@ -171,12 +171,28 @@ function encodePath(path: string): string {
  * On a server, what belongs to a home or a library has an address that changes with its
  * content, so the browser can keep it for good.
  */
-let docAddresses: { id: number; groups: Record<string, string> } | null = null;
+let docAddresses: {
+  id: number;
+  groups: Record<string, string>;
+  copies: Record<string, string>;
+} | null = null;
 let libraryVersions = new Map<number, string>();
 
-/** Sets the addresses of the contents of the open home (`OpenedHome.resources`). */
-export function setDocAddresses(id: number, groups: Record<string, string> | undefined): void {
-  docAddresses = groups ? { id, groups } : null;
+/** Start of the addresses of models and pictures */
+let resourceBase = platform.resourceBase;
+
+/** Another start of these addresses, where the server has smaller pictures (viewer). */
+export function setResourceBase(base: string): void {
+  resourceBase = base;
+}
+
+/** Sets the addresses of the contents of the open home (`OpenedHome.resources`, `copies`). */
+export function setDocAddresses(
+  id: number,
+  groups: Record<string, string> | undefined,
+  copies: Record<string, string> = {},
+): void {
+  docAddresses = groups ? { id, groups, copies } : null;
 }
 
 export function setLibraryVersions(libraries: Pick<LibraryInfo, "index" | "version">[]): void {
@@ -185,23 +201,45 @@ export function setLibraryVersions(libraries: Pick<LibraryInfo, "index" | "versi
   );
 }
 
-/** URL of a resource inside an opened home (falls back to the libraries). */
-export function docResourceUrl(docId: number, entry: string): string {
-  const group = entry.replace(/^\/+/, "").split("/")[0];
-  const address = docAddresses?.id === docId ? docAddresses.groups[group] : undefined;
-  return `${platform.resourceBase}/doc/${address ?? docId}/${encodePath(entry)}`;
+/**
+ * URL of a resource inside an opened home (falls back to the libraries). `full`: a picture
+ * always in its full size, e.g. where its pixels are counted.
+ */
+export function docResourceUrl(docId: number, entry: string, full = false): string {
+  const known = docAddresses?.id === docId ? docAddresses : null;
+  const plain = entry.replace(/^\/+/, "");
+  // Of equal pictures only the first one is loaded
+  const name = known?.copies[plain] ?? plain;
+  const address = known?.groups[name.split("/")[0]];
+  const base = full ? platform.resourceBase : resourceBase;
+  return `${base}/doc/${address ?? docId}/${encodePath(name)}`;
+}
+
+/** The URL of the first of equal pictures, for the URL of any of them (a model names its own). */
+export function firstCopyUrl(url: string): string {
+  const base = `${resourceBase}/doc/`;
+  if (!docAddresses || !url.startsWith(base)) return url;
+  const [address, ...entry] = url.slice(base.length).split("/");
+  let name: string;
+  try {
+    name = decodeURIComponent(entry.join("/"));
+  } catch {
+    return url;
+  }
+  const copied = name in docAddresses.copies && docAddresses.groups[entry[0]] === address;
+  return copied ? docResourceUrl(docAddresses.id, name) : url;
 }
 
 /** URL of a file of a model staged for the import preview. */
 export function stageResourceUrl(stage: number, entry: string): string {
-  return `${platform.resourceBase}/stage/${stage}/${encodePath(entry)}`;
+  return `${resourceBase}/stage/${stage}/${encodePath(entry)}`;
 }
 
 /** URL of a resource inside a library file. */
 export function libResourceUrl(library: number, entry: string): string {
   const version = libraryVersions.get(library);
   const key = version ? `${library}-${version}` : library;
-  return `${platform.resourceBase}/lib/${key}/${encodePath(entry)}`;
+  return `${resourceBase}/lib/${key}/${encodePath(entry)}`;
 }
 
 /** A copy of an unsaved home written by autosave (see app/src-tauri/src/autosave.rs). */

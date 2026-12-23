@@ -148,8 +148,8 @@ The editor as it is today, with these differences:
 - The same address serves both. The page chooses when it opens: a small screen, or a device
   without mouse or touchpad, gets the viewer, everything else the editor. A laptop with a
   touchscreen therefore gets the editor. The size of the screen counts, not that of the
-  window, so a narrow window on the laptop does not turn into the viewer. A link switches
-  between the two, and the choice is remembered on the device. **[call]**
+  window, so a narrow window on the laptop does not turn into the viewer. A link below the list
+  of homes switches between the two, and the choice is remembered on the device. **[call]**
 - A viewer may only run commands from a short list of reading ones; the server refuses all
   others, so a touch can never alter anything. `CommandSpec::modifies` is not enough for this:
   undo, opening, saving and all changes of libraries are registered with `false`. Each command
@@ -446,3 +446,32 @@ Speed with the server on the same PC, in ms from the start of an edit (medians o
 
 The browser is not slower than the Windows app; the network adds its round trip. The Windows app
 is as fast as after stage 1.
+
+## 16. Results of stage 3
+
+Done on 2026-12-22: the viewer of section 6.3. The visit starts in the middle of the ground floor
+until somebody puts the person elsewhere or the home has a stored visitor. Guides are not drawn on
+its plan. Pictures are at most 1024 pixels large in the viewer; the floor plan behind the walls
+keeps its full size.
+
+Tried in Edge with an imitated phone (touch, 412 × 830 and across) and a copy of the reference
+home; afterwards the user tried it on the real phone, without problems:
+
+- Plan, 3D view and visit by touch; a finger that is taken away by a call or by switching the view
+  does not leave the stick pushed.
+- An edit made elsewhere shows on the phone, and neither its camera nor its level moves the view of
+  the phone. The server refuses edits of a viewer.
+- After a restart of the server the viewer comes back with the same level, view and position. A
+  renamed home keeps running, a deleted one leads back to the list.
+- A page that is loaded again shows the same level, view and person. Files that do not arrive while
+  the connection is away are asked for again for about a minute. The picture comes back after the
+  phone took the graphics card away.
+
+| Reference home, all loaded | Before (stage 0) | Viewer |
+|---|---|---|
+| First time | 59.5 MB in 546 requests | 9.8 MB in 478 requests |
+| Again | | 0.1 MB, the rest comes from the browser |
+| First time at 20 Mbit/s and 40 ms (limited by Edge) | | home shown after 1.1 s, complete after 7.7 s |
+
+The figures before are from the real phone, the others from Edge. The editor gains from the shared
+addresses too: 24 MB of equal pictures are no longer loaded twice, it loads 33 MB.

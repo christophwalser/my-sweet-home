@@ -1507,5 +1507,11 @@
   "Reload": "Neu laden",
   "The home was replaced. The previous one is in the backup folder of the server.": "Das Haus wurde ersetzt. Das vorige liegt im Sicherungsordner des Servers.",
   "\"{name}\" was deleted. It is in the backup folder of the server.": "„{name}“ wurde gelöscht. Es liegt im Sicherungsordner des Servers.",
-  "The home cannot be shown": "Das Haus kann nicht angezeigt werden"
+  "The home cannot be shown": "Das Haus kann nicht angezeigt werden",
+  "Walk": "Gehen",
+  "Move the view": "Ansicht verschieben",
+  "Back to the list of homes": "Zurück zur Liste der Häuser",
+  "Tap: put the person there · drag the dot: turn it": "Tippen: Person hinstellen · am Punkt ziehen: Person drehen",
+  "Open homes in the editor on this device": "Häuser auf diesem Gerät im Editor öffnen",
+  "Only view homes on this device": "Häuser auf diesem Gerät nur ansehen"
 }
