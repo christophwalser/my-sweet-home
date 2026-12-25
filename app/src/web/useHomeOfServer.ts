@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { errorText } from "../errorText";
 import { t } from "../i18n";
+import type { Role } from "../platform/types";
 import { useStore } from "../store";
 import { tell } from "../ui/ask";
-import { type Role, startSession, useSession } from "./session";
+import { startSession, useSession } from "./session";
 
 /**
  * Opens a home of the server for a page and keeps the connection. The page listens to the

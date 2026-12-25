@@ -1,8 +1,9 @@
 //! Homes of My Sweet Home in the browser, for one household (see docs/ARCHITECTURE.md).
 //!
-//! `folders` holds the files, `hub` the open homes and their browsers, `web` HTTP and the
-//! WebSocket.
+//! `folders` holds the files, `hub` the open homes and their browsers, `claude` the tools of MCP,
+//! `web` HTTP and the WebSocket.
 
+mod claude;
 mod folders;
 mod hub;
 mod pictures;

@@ -206,6 +206,7 @@ Everything the window can do is also a command for scripts and AI assistants:
 
 - `msh` on the command line works on files (`msh exec` reads one command per line) or, with `--live`, on the home open in the window.
 - `msh mcp` starts a server for AI assistants such as Claude (Model Context Protocol). They can build and change homes, take pictures of the 3D view and check their work.
+- The server of the browser version offers the same for its homes at `/mcp` of its address. Claude Code connects with `claude mcp add --transport http --scope user my-sweet-home-server https://…/mcp`; open browsers show each change at once.
 
 `msh commands` lists all commands with their parameters.
 

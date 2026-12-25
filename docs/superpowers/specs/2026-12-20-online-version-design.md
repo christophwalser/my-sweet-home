@@ -271,15 +271,14 @@ The editor as it is today, with these differences:
 ### 7.6 MCP over the network
 
 - The server offers the tools of `msh mcp` over HTTP (with the exceptions below), from the same
-  registry, plus listing the homes and choosing the one to work on.
-- **No tools that need files of the PC** (importing models, textures and background images,
-  exporting to a file). Claude and the server do not share a disk. **[call]** The user's own
-  3D objects are still made on the PC, where Claude adds them to a library; the library is
-  then copied to the server.
-- Claude may create homes and save them. It cannot delete or replace them. **[call]**
+  registry, plus listing and creating homes. Each call names the home it is for; there is nothing
+  to choose first (changed in stage 5).
+- Files of the PC are uploaded first, then imported by the path the server answers with (changed in
+  stage 5: stage 4 made it possible). No tool writes files elsewhere, so there are no exports.
+- Claude may create homes and save them. It cannot delete, rename or replace them. **[call]**
 - Changes appear live in the browsers that show the home.
-- Tools that need a rendered image (3D image, photo, video, furniture seen from above) need a
-  browser with the full editor and this home open. Otherwise they answer with a clear message.
+- The image of the 3D view needs a browser with the full editor and this home open. Otherwise the
+  tool answers with a clear message. Photos and videos stay with the Windows app **[user]**.
 
 ### 7.7 Operation
 
@@ -496,3 +495,20 @@ Tried in Edge with two browsers on one home:
 
 Textures in folders of their own (`textures/wood.png`) arrive without the folder; the import now
 looks right next to the model as well. This also helps the Windows app.
+
+## 18. Results of stage 5
+
+Done on 2026-12-25: MCP at `/mcp` of the server (section 7.6), without sessions. No service, container
+or program is added; it is part of `msh-server`.
+
+Tried with Claude Code 2.1.346 against a server with an empty data folder:
+
+- It built a small house from one request, with walls, rooms, a door, a window, a bed and a model it uploaded from the
+  PC first, looked at the plan and saved. No tool reported an error. The original Sweet Home 3D reads the
+  file with the same content.
+- A command of 90 seconds behind nginx arrives. Without the early start of the answer Claude Code
+  would give up after 60 seconds.
+- An open editor shows each change and follows Claude's camera; a viewer shows the changes and stays
+  where it is. The image of the 3D view arrives after about 2 seconds, also from a tab in the
+  background or with the 3D view minimized.
+- Claude Code asks for the protocol of 2026-07-28 first, gets 400 and goes on with that of 2025-11-25.

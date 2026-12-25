@@ -285,7 +285,7 @@ export function applyHome(received: OpenedHome, patched = false): void {
   const view = viewOf(prev, received, platform.can.server);
   const newView = prev?.view !== view;
   const before = newView ? null : prev;
-  const own = isOwn(received.by, platform.clientId());
+  const own = isOwn(received.by, platform.clientId(), platform.role());
   // The backend sends the whole home after every change. The parts that did not change keep
   // their identity, so the views redo only what changed (the 3D view keeps the objects of all
   // other furniture, lists skip their rows). The home itself is always a new object: that is

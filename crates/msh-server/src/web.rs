@@ -3,8 +3,10 @@
 //! There is no login: the server is for the own network behind a reverse proxy. What protects
 //! it are the machines that may connect (`clients`), the name it is called by (`Host`, so a
 //! foreign name cannot be pointed at it) and the page that asks (`Origin`, so a foreign page in
-//! the same browser cannot change anything).
+//! the same browser cannot change anything). `/mcp` is for programs, which have no page; one that
+//! names a foreign page is refused there too.
 
+use crate::claude::Claude;
 use crate::folders::{Conflict, Error};
 use crate::hub::Hub;
 use crate::pictures;
@@ -12,19 +14,22 @@ use axum::body::Body;
 use axum::extract::ws::{
     Message, Utf8Bytes, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
 };
-use axum::extract::{ConnectInfo, Json, Path as UrlPath, Query, Request, State};
-use axum::http::{HeaderValue, StatusCode, Uri, header};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Json, Path as UrlPath, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Router, ServiceExt};
 use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use msh_core::access::Access;
+use msh_core::mcp;
 use msh_host::Lane;
 use msh_host::Resource;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
+use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -96,6 +101,10 @@ pub fn router(hub: Arc<Hub>, config: Config) -> Router {
         // Homes are compressed already
         .route("/api/homes/{name}/file", put(upload).get(download))
         .route("/ws", get(websocket))
+        .route(
+            "/mcp",
+            post(talk_to_claude).layer(DefaultBodyLimit::max(MAX_MESSAGE)),
+        )
         .layer(middleware::from_fn_with_state(app.clone(), known))
         .with_state(app)
 }
@@ -161,9 +170,14 @@ fn refusal(config: &Config, request: &Request) -> Option<&'static str> {
     if !known_host {
         return Some("the server is not known by this name (see --origin)");
     }
-    let changes = !request.method().is_safe() || request.uri().path() == "/ws";
-    let origin = text(header::ORIGIN);
-    if changes && !origin.is_some_and(|o| config.origins.iter().any(|a| a == o)) {
+    let path = request.uri().path();
+    let changes = !request.method().is_safe() || path == "/ws";
+    let own_page = match request.headers().get(header::ORIGIN) {
+        // Browsers always name the page here, so this is a program
+        None => path == "/mcp",
+        Some(o) => config.origins.iter().any(|a| a.as_bytes() == o.as_bytes()),
+    };
+    if changes && !own_page {
         return Some("this page may not change anything (see --origin)");
     }
     None
@@ -529,6 +543,51 @@ fn resource_answer(found: Option<Resource>) -> Response {
     (headers, r.data).into_response()
 }
 
+/// A message of MCP (protocol 2025-11-25, "Streamable HTTP", without sessions).
+async fn talk_to_claude(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(message): Json<Value>,
+) -> Response {
+    let version = headers.get("mcp-protocol-version");
+    if version.is_some_and(|v| !mcp::VERSIONS.iter().any(|known| v == known)) {
+        let known = mcp::VERSIONS.join(", ");
+        let why = format!("this version of MCP is not known here (known: {known})");
+        return (StatusCode::BAD_REQUEST, why).into_response();
+    }
+    if !message.is_object() {
+        return (StatusCode::BAD_REQUEST, "not a single message").into_response();
+    }
+    let Some(id) = message.get("id").cloned() else {
+        return StatusCode::ACCEPTED.into_response();
+    };
+    let runs_a_tool = message["method"] == "tools/call";
+    let mut claude = Claude {
+        hub: app.hub.clone(),
+        origin: app.config.origins.first().cloned().unwrap_or_default(),
+    };
+    let answer = async move {
+        let answer = work(&app, move |_| Ok(mcp::handle(&mut claude, &message))).await;
+        match answer {
+            Ok(answer) => answer.unwrap_or_default(),
+            Err(e) => mcp::error(id, -32603, &e.to_string()),
+        }
+    };
+    if !runs_a_tool {
+        return json_text(answer.await.to_string());
+    }
+    // The work goes on when nobody waits for the answer any more
+    let running = tokio::spawn(answer);
+    let event = futures_util::stream::once(async move {
+        let answer = running.await.unwrap_or_default();
+        Ok::<_, Infallible>(Event::default().event("message").data(answer.to_string()))
+    });
+    // Clients wait a minute for the start of an answer, so it starts before the work is done
+    let alive = KeepAlive::new().interval(Duration::from_secs(15));
+    let now = [("x-accel-buffering", HeaderValue::from_static("no"))];
+    (now, Sse::new(event).keep_alive(alive)).into_response()
+}
+
 #[derive(Deserialize)]
 struct Enter {
     home: String,
@@ -675,8 +734,6 @@ mod tests {
     use crate::testing::{Data, hub, walls};
     use axum::body::to_bytes;
     use axum::http::Method;
-    use serde_json::Value;
-    use serde_json::json;
     use tokio::task::JoinHandle;
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     use tokio_tungstenite::{connect_async, tungstenite};
@@ -1224,6 +1281,140 @@ mod tests {
         // The command goes on: the change first, then its answer
         assert_eq!(receive(&mut s).await["event"], "home-changed");
         assert_eq!(receive(&mut s).await["id"], 1);
+    }
+
+    fn question(id: u32, method: &str, params: Value) -> Vec<u8> {
+        let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        message.to_string().into_bytes()
+    }
+
+    fn mcp() -> axum::http::request::Builder {
+        request(Method::POST, "/mcp")
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+    }
+
+    /// Runs a tool as Claude does: a program without a page.
+    async fn tool(app: &Router, name: &str, arguments: Value) -> Value {
+        let params = json!({ "name": name, "arguments": arguments });
+        let r = call(app, mcp(), question(3, "tools/call", params)).await;
+        assert_eq!(header(&r, "content-type"), "text/event-stream");
+        // nginx would keep it back until the end
+        assert_eq!(header(&r, "x-accel-buffering"), "no");
+        let text = String::from_utf8(bytes(r).await).unwrap();
+        let event = text.strip_prefix("event: message\ndata: ").unwrap();
+        let answer: Value = serde_json::from_str(event.trim_end()).unwrap();
+        assert_eq!(answer["id"], 3);
+        answer["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn claude_connects_without_a_page() {
+        let (_data, hub, app) = server();
+        let start = json!({ "protocolVersion": "2025-11-25" });
+        let r = call(&app, mcp(), question(1, "initialize", start)).await;
+        assert_eq!(header(&r, "content-type"), "application/json");
+        let info = json(r).await["result"].clone();
+        assert_eq!(info["protocolVersion"], "2025-11-25");
+        let upload = "https://homes.test/api/uploads/";
+        assert!(info["instructions"].as_str().unwrap().contains(upload));
+
+        let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        let r = call(&app, mcp(), ready.to_string().into_bytes()).await;
+        assert_eq!(r.status(), 202);
+        assert!(bytes(r).await.is_empty());
+
+        let r = call(&app, mcp(), question(2, "tools/list", json!({}))).await;
+        assert!(json(r).await["result"]["tools"].as_array().unwrap().len() > 100);
+        tool(&app, "home_create", json!({ "name": SPECIAL })).await;
+        let mut wall = wall();
+        wall["home"] = json!(SPECIAL);
+        assert_eq!(tool(&app, "wall_add", wall).await["isError"], false);
+        assert_eq!(walls(&hub, SPECIAL), 1);
+        assert_eq!(tool(&app, "wall_add", json!({})).await["isError"], true);
+    }
+
+    #[tokio::test]
+    async fn foreign_pages_cannot_use_mcp() {
+        let (_data, _, app) = server();
+        let list = || question(1, "tools/list", json!({}));
+        for origin in ["https://evil.test", "null"] {
+            let r = call(&app, mcp().header("origin", origin), list()).await;
+            assert_eq!(r.status(), 403, "{origin}");
+        }
+        let own = mcp().header("origin", "https://homes.test");
+        assert_eq!(call(&app, own, list()).await.status(), 200);
+        // A name of the attacker that leads here
+        let peer: SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        let foreign = Request::post("/mcp")
+            .header("host", "evil.test")
+            .header("content-type", "application/json")
+            .extension(ConnectInfo(peer));
+        assert_eq!(call(&app, foreign, list()).await.status(), 403);
+        // What a page may send without being asked for permission first
+        let plain = request(Method::POST, "/mcp").header("content-type", "text/plain");
+        assert_eq!(call(&app, plain, list()).await.status(), 415);
+    }
+
+    #[tokio::test]
+    async fn what_mcp_does_not_know_is_refused() {
+        let (_data, _, app) = server();
+        let list = || question(1, "tools/list", json!({}));
+        let newer = mcp().header("mcp-protocol-version", "2026-07-28");
+        assert_eq!(call(&app, newer, list()).await.status(), 400);
+        let known = mcp().header("mcp-protocol-version", "2025-06-18");
+        assert_eq!(call(&app, known, list()).await.status(), 200);
+        assert_eq!(call(&app, mcp(), b"[]".to_vec()).await.status(), 400);
+        assert_eq!(get(&app, "/mcp").await.status(), 405);
+        let end = request(Method::DELETE, "/mcp");
+        assert_eq!(call(&app, end, Vec::new()).await.status(), 405);
+    }
+
+    #[tokio::test]
+    async fn mcp_answers_begin_before_the_work_is_done() {
+        use tokio::io::AsyncReadExt;
+        let (data, hub, _) = server();
+        let (address, _stop, _) = start(hub.clone(), config(&data)).await;
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (working, works) = std::sync::mpsc::channel();
+        let held = hub.clone();
+        let commands = std::thread::spawn(move || {
+            held.instead_of_commands(|| {
+                working.send(()).unwrap();
+                let _ = wait.recv();
+            });
+        });
+        works.recv().unwrap();
+        let mut arguments = wall();
+        arguments["home"] = json!("Haus");
+        let body = question(
+            1,
+            "tools/call",
+            json!({ "name": "wall_add", "arguments": arguments }),
+        );
+        let mut s = tokio::net::TcpStream::connect(&address).await.unwrap();
+        let head = format!(
+            "POST /mcp HTTP/1.1\r\nhost: localhost\r\ncontent-type: application/json\r\n\
+             content-length: {}\r\n\r\n",
+            body.len()
+        );
+        s.write_all(head.as_bytes()).await.unwrap();
+        s.write_all(&body).await.unwrap();
+        let mut got = String::new();
+        let mut part = [0; 4096];
+        let mut read = async |got: &mut String, until: &str| {
+            while !got.contains(until) {
+                let n = tokio::time::timeout(Duration::from_secs(10), s.read(&mut part));
+                let n = n.await.expect("no answer").unwrap();
+                got.push_str(&String::from_utf8_lossy(&part[..n]));
+            }
+        };
+        read(&mut got, "\r\n\r\n").await;
+        assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+        assert!(!got.contains("isError"));
+        go.send(()).unwrap();
+        read(&mut got, "\"isError\":false").await;
+        commands.join().unwrap();
     }
 
     #[tokio::test]

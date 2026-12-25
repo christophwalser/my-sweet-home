@@ -112,6 +112,16 @@ own network, a laptop edits them. Design and stages:
   such files and the libraries by their path below the data folder; `hub` accepts nothing else, by
   the kind of path the schema of a command tells, and only parameters with names. Paths to write to and own catalog servers
   (`access::refused`) are refused.
+- Claude (`claude`, `POST /mcp`) takes the way of an editor: the same access marks, path checks and
+  queue of changes, named `mcp` in the updates. There are no sessions; each tool that works on a home
+  has the parameter `home`, so a restart loses nothing and two chats do not disturb each other. A
+  home without a browser is opened, and unloaded like the others. Only `/mcp` accepts requests without
+  `Origin` (programs have no page); a foreign one is refused. Answers of tools are event streams
+  whose head is sent at once, because clients and proxies give up on an answer that does not
+  begin. The messages of the protocol are in `msh-core/mcp.rs`, shared with `msh mcp`.
+- An image of the 3D view for Claude is a question (`Windows::ask`) to the editor of the home that
+  was used last; it answers over its WebSocket. Editors follow the camera and the level Claude
+  chooses, viewers do not.
 - Commands that do not need the home (libraries, imports, online catalogs) run beside the open
   homes and in queues of their own (`Lane` in `msh-host/execute.rs`), so a long download holds up
   nobody, not even the browser that asked for it. All browsers load the catalog
@@ -235,7 +245,8 @@ Implemented in P3a:
 - MCP server (`msh mcp`): JSON-RPC 2.0 over stdio (`initialize`, `ping`, `tools/list`,
   `tools/call`), tools generated from the registry, plan image returned as MCP image content,
   conventions as server instructions. Implemented without SDK to avoid churn of the young
-  Rust MCP SDKs; the protocol surface is small.
+  Rust MCP SDKs; the protocol surface is small. Since the browser version it is in
+  `msh-core/mcp.rs` and also served over HTTP (section 4.1b).
 - Verified: a house built through MCP (walls, room with floor texture, door, window, furniture)
   is read by the original Sweet Home 3D reader without errors and with all resources
   (`scripts/mcp-smoke.ps1`).

@@ -21,6 +21,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
+/// Names Claude in the updates the browsers get, as the ID of a browser names that one.
+const BY_CLAUDE: &str = "mcp";
+
+const NO_EDITOR: &str = "open the home in a browser with the full editor to see it in 3D";
+const EDITOR_LEFT: &str = "the browser that shows the home was closed; try again";
+
 /// Messages that may wait for a browser before it is disconnected.
 const WAITING: usize = 256;
 
@@ -39,6 +45,10 @@ struct Entry {
     home: String,
     role: Access,
     queue: mpsc::Sender<Arc<str>>,
+    /// When it connected or ran a command last
+    active: Instant,
+    /// Numbers of the questions it was asked (see `Windows::ask`)
+    asked: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -67,6 +77,36 @@ impl Browsers {
 
     fn find(&self, client: &str) -> Option<(String, Access)> {
         self.lock().get(client).map(|e| (e.home.clone(), e.role))
+    }
+
+    fn used(&self, client: &str) {
+        if let Some(e) = self.lock().get_mut(client) {
+            e.active = Instant::now();
+        }
+    }
+
+    /// Asks the editor of a home that was used last; false if there is none.
+    fn ask(&self, home: &str, question: u64, message: &str) -> bool {
+        let mut entries = self.lock();
+        let editors = entries
+            .values_mut()
+            .filter(|e| e.home == home && e.role == Access::Editor);
+        let Some(editor) = editors.max_by_key(|e| e.active) else {
+            return false;
+        };
+        editor.asked.push(question);
+        editor.queue.try_send(message.into()).is_ok()
+    }
+
+    /// Whether a browser was asked this. It can answer once.
+    fn was_asked(&self, client: &str, question: u64) -> bool {
+        let mut entries = self.lock();
+        let Some(e) = entries.get_mut(client) else {
+            return false;
+        };
+        let before = e.asked.len();
+        e.asked.retain(|q| *q != question);
+        e.asked.len() < before
     }
 
     /// Number of browsers of each home that has any.
@@ -110,6 +150,20 @@ impl Windows for Fan {
                 .send(&event_text(event, &json), |_, e| e.home == home);
         }
         Ok(())
+    }
+
+    fn ask(&self, window: &str, event: &str, json: String) -> Result<(), String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Question {
+            request_id: u64,
+        }
+        let Question { request_id } = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let message = event_text(event, &json);
+        match name_of(window) {
+            Some(home) if self.0.ask(home, request_id, &message) => Ok(()),
+            _ => Err(NO_EDITOR.into()),
+        }
     }
 
     fn send_all(&self, event: &str, json: String) -> Result<(), String> {
@@ -168,8 +222,18 @@ pub struct ListedHome {
 struct Message {
     id: Value,
     execute: Option<Execute>,
+    answer: Option<Answer>,
     #[serde(default)]
     ping: bool,
+}
+
+/// The answer of a page to a question (see `Windows::ask`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Answer {
+    request_id: u64,
+    data: Option<String>,
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -209,6 +273,10 @@ impl Hub {
 
     pub fn folders(&self) -> &Folders {
         &self.folders
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
     }
 
     pub fn build(&self) -> &str {
@@ -293,6 +361,8 @@ impl Hub {
                 home: name.to_owned(),
                 role,
                 queue,
+                active: Instant::now(),
+                asked: Vec::new(),
             };
             self.browsers.lock().insert(id.clone(), entry);
             // A change just now may have missed the browser
@@ -304,12 +374,21 @@ impl Hub {
     }
 
     pub fn leave(&self, client: &str) {
-        {
+        let gone = {
             let mut open = self.lock();
-            self.browsers.lock().remove(client);
+            let gone = self.browsers.lock().remove(client);
             self.settle(&mut open);
-        }
+            gone
+        };
+        self.not_answered(gone);
         self.host.save_recovery_copies();
+    }
+
+    /// Nobody waits any more for the answers of browsers that are gone.
+    fn not_answered(&self, gone: impl IntoIterator<Item = Entry>) {
+        for question in gone.into_iter().flat_map(|e| e.asked) {
+            self.host.finish_capture(question, Err(EDITOR_LEFT.into()));
+        }
     }
 
     /// Answers a browser that asks whether the connection works; false if the message is another.
@@ -351,6 +430,11 @@ impl Hub {
                 execute: Some(call),
                 ..
             }) => (id, self.execute(client, &call.command, call.params)),
+            Ok(Message {
+                id,
+                answer: Some(answer),
+                ..
+            }) => (id, self.take_answer(client, answer)),
             _ => (Value::Null, Err("not a message".to_owned())),
         };
         let answer = match result {
@@ -360,9 +444,86 @@ impl Hub {
         self.browsers.send(&answer, |c, _| c == client);
     }
 
+    fn take_answer(&self, client: &str, answer: Answer) -> Result<String, String> {
+        if !self.browsers.was_asked(client, answer.request_id) {
+            return Err("this browser was not asked".into());
+        }
+        let result = match answer.data {
+            Some(data) => Ok(data),
+            None => Err(answer.error.unwrap_or_else(|| "no answer".into())),
+        };
+        // Nobody may wait for it any more
+        self.host.finish_capture(answer.request_id, result);
+        Ok("null".into())
+    }
+
     /// Runs a command of a browser and returns the result as JSON.
-    fn execute(&self, client: &str, command: &str, mut params: Value) -> Result<String, String> {
-        let (mut home, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
+    fn execute(&self, client: &str, command: &str, params: Value) -> Result<String, String> {
+        let (home, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
+        self.browsers.used(client);
+        let params = self.checked(role, command, params)?;
+        let result = self.run(&home, client, command, params.clone());
+        if !result.as_ref().is_err_and(|e| e == NOT_OPEN) {
+            return result;
+        }
+        // The home is being renamed: it has its new name when that is finished
+        drop(self.lock());
+        let home = self.browsers.find(client).ok_or(NOT_OPEN)?.0;
+        self.run(&home, client, command, params)
+    }
+
+    /// Runs a command of Claude on a home, opened if needed. The browsers that have it open see
+    /// the change at once.
+    pub fn execute_for_claude(
+        &self,
+        home: Option<&str>,
+        command: &str,
+        params: Value,
+    ) -> Result<Value, String> {
+        let params = self.checked(Access::Editor, command, params)?;
+        let needs_home = msh_host::lane(command) == Lane::Home;
+        let home = if needs_home {
+            self.open_for_claude(home)?
+        } else {
+            ""
+        };
+        let result = self.run(home, BY_CLAUDE, command, params);
+        if command == "home_save" && result.is_ok() {
+            // A home without a browser: a file saved just now is no change by hand
+            let mut open = self.lock();
+            if let Some(idle) = open.get_mut(home) {
+                *idle = None;
+            }
+            self.settle(&mut open);
+        }
+        let result = result.map_err(|e| match e.as_str() {
+            NOT_OPEN => "the home was renamed or deleted meanwhile (see home_list)".into(),
+            _ => e,
+        })?;
+        serde_json::from_str(&result).map_err(|e| e.to_string())
+    }
+
+    fn open_for_claude<'a>(&self, home: Option<&'a str>) -> Result<&'a str, String> {
+        let home = home.ok_or("'home' is missing (see home_list)")?;
+        let opened = self.ensure_open(&mut self.lock(), home);
+        opened.map_err(|e| match e {
+            Error::Missing => format!("{e} (see home_list)"),
+            e => e.to_string(),
+        })?;
+        Ok(home)
+    }
+
+    /// An image of the 3D view for Claude, drawn by the editor of the home that was used last.
+    /// Waits for it, so it must run beside the network (`spawn_blocking`).
+    pub fn view_3d(&self, home: Option<&str>, mode: Option<String>) -> Result<Value, String> {
+        let home = key(self.open_for_claude(home)?);
+        let image = self.host.capture_3d(Some(&home), mode);
+        tokio::runtime::Handle::current().block_on(image)
+    }
+
+    /// Checks whether somebody may run a command with these parameters, and turns the files and
+    /// libraries they name into paths.
+    fn checked(&self, role: Access, command: &str, mut params: Value) -> Result<Value, String> {
         let may = match access::of(command) {
             Some(Access::Viewer) => true,
             Some(Access::Editor) => role == Access::Editor,
@@ -391,18 +552,11 @@ impl Hub {
                 _ => return Err(format!("'{name}' cannot be used here")),
             };
         }
-        let run = |home: &str, params| {
-            self.host
-                .execute_as(&key(home), Some(client), command, params)
-        };
-        let mut result = run(&home, params.clone());
-        if result.as_ref().is_err_and(|e| e == NOT_OPEN) {
-            // The home is being renamed: it has its new name when that is finished
-            drop(self.lock());
-            home = self.browsers.find(client).ok_or(NOT_OPEN)?.0;
-            result = run(&home, params);
-        }
-        match result {
+        Ok(params)
+    }
+
+    fn run(&self, home: &str, by: &str, command: &str, params: Value) -> Result<String, String> {
+        match self.host.execute_as(&key(home), Some(by), command, params) {
             Ok(value) => Ok(self.without_folder(&value.to_string())),
             Err(e) => Err(self.without_folder(&e)),
         }
@@ -720,7 +874,8 @@ impl Hub {
     /// Disconnects the browsers and keeps what is not saved.
     pub fn shut_down(&self) {
         let _open = self.lock();
-        self.browsers.lock().clear();
+        let gone = std::mem::take(&mut *self.browsers.lock());
+        self.not_answered(gone.into_values());
         self.host.save_recovery_copies();
     }
 }

@@ -3,6 +3,7 @@
 // made itself. On the desktop every change counts, also those of the CLI and MCP.
 
 import type { OpenedHome } from "./model";
+import type { Role } from "./platform/types";
 
 /** What the 3D view follows. A value differs from the one before when the view has to move. */
 export type ViewFollow = {
@@ -16,9 +17,16 @@ export type ViewFollow = {
 export type CameraRole = "topCamera" | "observerCamera";
 export type ViewMode = "aerial" | "observer";
 
-/** Whether an update made by the browser `by` was made by this one (`client`; null: desktop). */
-export function isOwn(by: string | undefined, client: string | null): boolean {
-  return client === null || by === client;
+/** Names Claude in `by` of the updates of a server. */
+const CLAUDE = "mcp";
+
+/**
+ * Whether an update made by the browser `by` was made by this one (`client`; null: desktop).
+ * Changes of Claude count as own in an editor: it shows what Claude does. A viewer stays where
+ * its user is.
+ */
+export function isOwn(by: string | undefined, client: string | null, role: Role): boolean {
+  return client === null || by === client || (by === CLAUDE && role === "editor");
 }
 
 /** The pose of a stored camera. The time (sun) and the lens (photo) do not move the view. */

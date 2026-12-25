@@ -1,7 +1,7 @@
 //! Requests only a window can answer: images of the 3D view, photos, videos and 3D exports. The
 //! window gets an event with a `requestId` and answers through [`Host::finish_capture`].
 
-use crate::{Capture, Host, home_label};
+use crate::{Capture, Host, VIEW3D_PREFIX, home_label};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -179,10 +179,10 @@ impl Host {
             details,
         })
         .map_err(|e| e.to_string())?;
-        if with_3d {
-            self.send_json(label, question.event, json)?;
-        } else {
-            self.windows.send(label, question.event, json)?;
+        self.windows.ask(label, question.event, json.clone())?;
+        let view3d = format!("{VIEW3D_PREFIX}{label}");
+        if with_3d && self.windows.is_open(&view3d) {
+            self.windows.ask(&view3d, question.event, json)?;
         }
         tokio::time::timeout(question.timeout, answered)
             .await

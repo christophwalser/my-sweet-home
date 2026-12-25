@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+base64.workspace = true
 clap.workspace = true
 futures-util = "0.3"
 image.workspace = true
@@ -22,7 +23,6 @@ tower-http.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-base64.workspace = true
 tokio-tungstenite = "0.30"
 tower = { version = "0.5", features = ["util"] }
 

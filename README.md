@@ -232,6 +232,9 @@ Claude Desktop (`%APPDATA%\Claude\claude_desktop_config.json`):
 `msh mcp --file house.sh3d` starts with an existing home. `.\scripts\mcp-smoke.ps1` runs a
 scripted MCP session and verifies the result with the original Sweet Home 3D reader.
 
+The server of the browser version speaks MCP too, at `https://<server>/mcp`; see "Connect Claude"
+in `deploy/server/SETUP.md`.
+
 ## Live control of the running app
 
 The app listens on the named pipe `\\.\pipe\my-sweet-home` (local clients only). With `--live`,

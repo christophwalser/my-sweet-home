@@ -102,6 +102,15 @@ impl Tab {
         self.receive()
     }
 
+    /// Answers a question of the server as the page does; returns what the server says to that.
+    pub fn answer(&mut self, question: &Value, data: Option<&str>, error: Option<&str>) -> Value {
+        let id = &question["payload"]["requestId"];
+        let answer = json!({ "requestId": id, "data": data, "error": error });
+        let message = json!({ "id": 6, "answer": answer });
+        self.hub.answer(&self.browser.id, &message.to_string());
+        self.receive().pop().unwrap()
+    }
+
     /// Runs a command that must succeed.
     pub fn ok(&mut self, command: &str, params: Value) -> Value {
         let mut got = self.run(command, params);
