@@ -21,12 +21,21 @@ export type ViewMode = "aerial" | "observer";
 const CLAUDE = "mcp";
 
 /**
- * Whether an update made by the browser `by` was made by this one (`client`; null: desktop).
+ * Whether an update made by the browser `by` was made by this one
+ * (`clients`: its names, with that of its 3D window or editor; null: desktop).
  * Changes of Claude count as own in an editor: it shows what Claude does. A viewer stays where
  * its user is.
  */
-export function isOwn(by: string | undefined, client: string | null, role: Role): boolean {
-  return client === null || by === client || (by === CLAUDE && role === "editor");
+export function isOwn(
+  by: string | undefined,
+  clients: readonly string[] | null,
+  role: Role,
+): boolean {
+  return (
+    clients === null ||
+    (by !== undefined && clients.includes(by)) ||
+    (by === CLAUDE && role === "editor")
+  );
 }
 
 /** The pose of a stored camera. The time (sun) and the lens (photo) do not move the view. */

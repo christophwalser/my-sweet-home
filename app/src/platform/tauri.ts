@@ -31,11 +31,11 @@ const forDialog = ({ directory, title, filters }: OpenFileOptions) => ({
 
 export const tauri: Platform = {
   kind: "desktop",
-  can: { files: true, imports: true, windows: true, zoom: true, server: false },
+  can: { files: true, imports: true, windows: true, view3dWindow: true, zoom: true, server: false },
   get windowLabel() {
     return getCurrentWebviewWindow().label;
   },
-  clientId: () => null,
+  clientIds: () => null,
   role: () => "editor",
   invoke,
   // The custom `msh` URI scheme is served under this address on Windows

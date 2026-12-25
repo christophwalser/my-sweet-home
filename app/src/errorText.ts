@@ -35,6 +35,10 @@ const RULES: Rule[] = [
     /^the file dialog needs a click$/,
     () => t("The browser did not show the file dialog. Choose the import again."),
   ],
+  [
+    /^the browser blocked the window$/,
+    () => t("The browser blocked the 3D window. Allow pop-ups for this page and try again."),
+  ],
   [/^the uploaded file is gone$/, () => t("The file is no longer on the server. Choose it again.")],
   [/^'.*' (is not available|cannot be used) here$/, () => t("This is not possible here.")],
   [/^nothing to undo$/, () => t("There is nothing to undo.")],

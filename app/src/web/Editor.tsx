@@ -2,12 +2,15 @@
 
 import { useEffect } from "react";
 import App from "../App";
+import { CAPTURE_EVENT } from "../api";
 import { errorText } from "../errorText";
 import { t } from "../i18n";
 import { useStore } from "../store";
+import { useUi } from "../ui/uiStore";
 import { LOST } from "./connection";
-import { onServerEvent, useSession } from "./session";
+import { answerQuestion, onServerEvent, useSession } from "./session";
 import { useHomeOfServer } from "./useHomeOfServer";
+import { askPartner, onPartnerEvent } from "./windows";
 
 export default function Editor({ home }: { home: string }) {
   // After the effects of App, which listens to the changes of the home by then
@@ -23,6 +26,21 @@ export default function Editor({ home }: { home: string }) {
       ),
     [],
   );
+
+  // The server asks the page that was used last; the 3D view may be in the other window
+  useEffect(() => {
+    const stops = [
+      onServerEvent<{ requestId: number }>(CAPTURE_EVENT, (question) => {
+        if (useUi.getState().detached) askPartner(CAPTURE_EVENT, question);
+      }),
+      onPartnerEvent<Record<string, unknown>>("answer", (answer) => {
+        void answerQuestion(answer).catch(() => {});
+      }),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, []);
 
   // The message about a change that could not be sent is over with the connection back
   const online = useSession((s) => s.connection === "online");

@@ -591,7 +591,7 @@ export default function App() {
                   icon="collapsedown"
                   onClick={() => setLayout({ maximized: "plan" })}
                 />
-                {platform.can.windows && (
+                {platform.can.view3dWindow && (
                   <PaneButton
                     label={t("Open the 3D view in a separate window")}
                     icon="detach"
