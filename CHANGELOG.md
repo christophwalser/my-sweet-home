@@ -6,7 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+Holes in walls at any height, exact thresholds under doors, and FBX and VRML models that can be
+imported again. New in the source code is a version for the browser that runs on a server at home;
+it is not part of the Windows installer.
+
 ### Added
+
+#### App and command line
 
 - Wall openings: a rectangular hole in a wall at any height, e.g. the gap of a shower wall from
   120 to 180 cm or a niche (`wall_opening_add`, tool "Wall opening…"). It goes through its own wall
@@ -16,6 +24,12 @@ All notable changes to this project are documented in this file. The format foll
   stone threshold, between rooms the floors meet under the door leaf; mode, height, color and
   texture can be set (`door_threshold_update`, section "Threshold" in the properties).
 - The command line tool can be built for Linux.
+
+#### Browser version (source code only)
+
+The Windows installer and the files of this release do not contain it. It is built from the source
+code, see [deploy/server/SETUP.md](https://github.com/christophwalser/my-sweet-home/blob/0.3.0/deploy/server/SETUP.md).
+
 - Browser version for the home network: `msh-server` runs in a container and keeps the homes, the
   editor runs in the browser and can be installed as a web app. Several browsers can edit a home at
   the same time. It has no login and must not be reachable from the internet
@@ -43,6 +57,10 @@ All notable changes to this project are documented in this file. The format foll
   leaving out all texts.
 - Closing a home ends the photos, videos and 3D exports the CLI or an AI agent waits for, instead of
   leaving them waiting for up to 12 hours.
+
+### Security
+
+- Updated `serde_json` for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
 
 ## [0.2.0] - 2026-11-25
 
@@ -298,6 +316,7 @@ First public release.
 - Updated `quick-xml` (0.42) and `zip` (9) for RUSTSEC-2026-0194, -0195, -0367, -0368,
   -0369 and -0429.
 
-[Unreleased]: https://github.com/christophwalser/my-sweet-home/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/christophwalser/my-sweet-home/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/christophwalser/my-sweet-home/compare/0.2.0...0.3.0
 [0.2.0]: https://github.com/christophwalser/my-sweet-home/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/christophwalser/my-sweet-home/releases/tag/0.1.0
