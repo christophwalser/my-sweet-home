@@ -510,5 +510,5 @@ Tried with Claude Code 2.1.346 against a server with an empty data folder:
   would give up after 60 seconds.
 - An open editor shows each change and follows Claude's camera; a viewer shows the changes and stays
   where it is. The image of the 3D view arrives after about 2 seconds, also from a tab in the
-  background.
+  background or with the 3D view minimized.
 - Claude Code asks for the protocol of 2026-07-28 first, gets 400 and goes on with that of 2025-11-25.

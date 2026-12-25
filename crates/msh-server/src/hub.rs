@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 const BY_CLAUDE: &str = "mcp";
 
 const NO_EDITOR: &str = "open the home in a browser with the full editor to see it in 3D";
+const EDITOR_LEFT: &str = "the browser that shows the home was closed; try again";
 
 /// Messages that may wait for a browser before it is disconnected.
 const WAITING: usize = 256;
@@ -46,6 +47,8 @@ struct Entry {
     queue: mpsc::Sender<Arc<str>>,
     /// When it connected or ran a command last
     active: Instant,
+    /// Numbers of the questions it was asked (see `Windows::ask`)
+    asked: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -82,14 +85,28 @@ impl Browsers {
         }
     }
 
-    /// The editor of a home that was used last.
-    fn last_editor(&self, home: &str) -> Option<String> {
-        let entries = self.lock();
+    /// Asks the editor of a home that was used last; false if there is none.
+    fn ask(&self, home: &str, question: u64, message: &str) -> bool {
+        let mut entries = self.lock();
         let editors = entries
-            .iter()
-            .filter(|(_, e)| e.home == home && e.role == Access::Editor);
-        let last = editors.max_by_key(|(_, e)| e.active);
-        last.map(|(id, _)| id.clone())
+            .values_mut()
+            .filter(|e| e.home == home && e.role == Access::Editor);
+        let Some(editor) = editors.max_by_key(|e| e.active) else {
+            return false;
+        };
+        editor.asked.push(question);
+        editor.queue.try_send(message.into()).is_ok()
+    }
+
+    /// Whether a browser was asked this. It can answer once.
+    fn was_asked(&self, client: &str, question: u64) -> bool {
+        let mut entries = self.lock();
+        let Some(e) = entries.get_mut(client) else {
+            return false;
+        };
+        let before = e.asked.len();
+        e.asked.retain(|q| *q != question);
+        e.asked.len() < before
     }
 
     /// Number of browsers of each home that has any.
@@ -136,11 +153,17 @@ impl Windows for Fan {
     }
 
     fn ask(&self, window: &str, event: &str, json: String) -> Result<(), String> {
-        let editor = name_of(window).and_then(|home| self.0.last_editor(home));
-        let editor = editor.ok_or(NO_EDITOR)?;
-        self.0
-            .send(&event_text(event, &json), |client, _| client == editor);
-        Ok(())
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Question {
+            request_id: u64,
+        }
+        let Question { request_id } = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        let message = event_text(event, &json);
+        match name_of(window) {
+            Some(home) if self.0.ask(home, request_id, &message) => Ok(()),
+            _ => Err(NO_EDITOR.into()),
+        }
     }
 
     fn send_all(&self, event: &str, json: String) -> Result<(), String> {
@@ -339,6 +362,7 @@ impl Hub {
                 role,
                 queue,
                 active: Instant::now(),
+                asked: Vec::new(),
             };
             self.browsers.lock().insert(id.clone(), entry);
             // A change just now may have missed the browser
@@ -350,12 +374,21 @@ impl Hub {
     }
 
     pub fn leave(&self, client: &str) {
-        {
+        let gone = {
             let mut open = self.lock();
-            self.browsers.lock().remove(client);
+            let gone = self.browsers.lock().remove(client);
             self.settle(&mut open);
-        }
+            gone
+        };
+        self.not_answered(gone);
         self.host.save_recovery_copies();
+    }
+
+    /// Nobody waits any more for the answers of browsers that are gone.
+    fn not_answered(&self, gone: impl IntoIterator<Item = Entry>) {
+        for question in gone.into_iter().flat_map(|e| e.asked) {
+            self.host.finish_capture(question, Err(EDITOR_LEFT.into()));
+        }
     }
 
     /// Answers a browser that asks whether the connection works; false if the message is another.
@@ -412,9 +445,8 @@ impl Hub {
     }
 
     fn take_answer(&self, client: &str, answer: Answer) -> Result<String, String> {
-        let (_, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
-        if role != Access::Editor {
-            return Err("only an editor is asked".into());
+        if !self.browsers.was_asked(client, answer.request_id) {
+            return Err("this browser was not asked".into());
         }
         let result = match answer.data {
             Some(data) => Ok(data),
@@ -456,7 +488,7 @@ impl Hub {
             ""
         };
         let result = self.run(home, BY_CLAUDE, command, params);
-        if needs_home {
+        if command == "home_save" && result.is_ok() {
             // A home without a browser: a file saved just now is no change by hand
             let mut open = self.lock();
             if let Some(idle) = open.get_mut(home) {
@@ -842,7 +874,8 @@ impl Hub {
     /// Disconnects the browsers and keeps what is not saved.
     pub fn shut_down(&self) {
         let _open = self.lock();
-        self.browsers.lock().clear();
+        let gone = std::mem::take(&mut *self.browsers.lock());
+        self.not_answered(gone.into_values());
         self.host.save_recovery_copies();
     }
 }

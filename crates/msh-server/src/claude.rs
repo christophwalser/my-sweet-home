@@ -404,6 +404,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_editor_that_is_closed_ends_the_waiting() {
+        let (_data, hub) = hub();
+        let a = Tab::open(&hub, "Haus");
+        let looking = look(&hub, json!({ "home": "Haus" })).await;
+        a.leave();
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), looking).await;
+        let error = end.expect("still waiting").unwrap().unwrap_err();
+        assert_eq!(
+            error,
+            "the browser that shows the home was closed; try again"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_asked_editor_can_answer() {
+        let (_data, hub) = hub();
+        hub.create("Haus 2", 250.0).unwrap();
+        let mut a = Tab::open(&hub, "Haus");
+        let mut other = Tab::open(&hub, "Haus 2");
+        let looking = look(&hub, json!({ "home": "Haus" })).await;
+        let question = a.receive().pop().unwrap();
+        assert!(other.answer(&question, Some("x"), None)["error"].is_string());
+        // The home may get another name in between
+        hub.rename("Haus", "Neu").unwrap();
+        a.receive();
+        a.answer(&question, Some(&picture(10, 10)), None);
+        assert!(looking.await.unwrap().is_ok());
+    }
+
+    #[test]
+    fn a_file_replaced_during_a_command_is_noticed() {
+        let (data, hub) = hub();
+        let home = || json!({ "home": "Haus" });
+        claude(&hub).call("home_describe", home()).unwrap();
+        let mut busy = claude(&hub);
+        let slow = json!({ "home": "Haus", "width": 4000 });
+        let command = std::thread::spawn(move || busy.call("view_plan_image", slow));
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let mut new = msh_core::Document::new_home(None, 250.0);
+        let wall = json!({ "x_start": 0, "y_start": 0, "x_end": 300, "y_end": 0 });
+        hub.registry().execute(&mut new, "wall_add", wall).unwrap();
+        new.file.save(data.0.join("homes/Haus.sh3d")).unwrap();
+        assert!(
+            !command.is_finished(),
+            "the command was too fast for this test"
+        );
+        command.join().unwrap().unwrap();
+        assert_eq!(walls(&hub, "Haus"), 1);
+    }
+
+    #[tokio::test]
     async fn viewers_cannot_answer() {
         let (_data, hub) = hub();
         let mut a = Tab::open(&hub, "Haus");

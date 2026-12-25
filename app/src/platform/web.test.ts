@@ -33,14 +33,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the answer to a question goes to the server", async () => {
+async function connected(): Promise<void> {
   end = startSession("Haus", () => ({ id: 7, seq: 3 }), "editor");
   // The page has this state of the home already after the first connection
   const hello = { client: "c", server: "s", build: "b", version: "1", home: "Haus", catalog: 0 };
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ id: 7, seq: 3 })));
   FakeSocket.last.receive({ hello: { ...hello, id: 7, seq: 3 } });
   await vi.waitFor(() => expect(useSession.getState().connection).toBe("online"));
+}
 
+test("the answer to a question goes to the server", async () => {
+  await connected();
   const answer = { requestId: 4, data: "data:image/png;base64,AAAA", error: null };
   const done = web.invoke("capture_result", answer);
   await vi.waitFor(() => expect(FakeSocket.last.sent).toHaveLength(1));
@@ -51,6 +54,9 @@ test("the answer to a question goes to the server", async () => {
 });
 
 test("an answer that is lost with the connection is no error", async () => {
+  await connected();
+  FakeSocket.last.onclose?.();
+  expect(useSession.getState().connection).toBe("lost");
   await web.invoke("capture_result", { requestId: 4, data: null, error: "x" });
 });
 

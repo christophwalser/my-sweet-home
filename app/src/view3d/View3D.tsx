@@ -46,6 +46,7 @@ import {
   longSideFov,
   verticalFov,
 } from "./camera";
+import { captureSize } from "./captureSize";
 import { buildDoorsteps } from "./doorsteps";
 import { buildGlb } from "./gltfExport";
 import type { Lens } from "./lens";
@@ -263,6 +264,8 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
     sectionApplied: boolean;
     /** New content waits for the section planes (see the render loop) */
     sectionDirty: boolean;
+    /** Fits the image to the view on the screen, or to `size` for a moment */
+    resize: (size?: { width: number; height: number }) => void;
   } | null>(null);
 
   // Renderer, camera and controls live as long as the component
@@ -828,6 +831,7 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
       sectionOn: false,
       sectionApplied: false,
       sectionDirty: false,
+      resize: (size) => resize(size),
     };
     ctx.current = state;
     visitor.onChange = (pose) => {
@@ -839,9 +843,9 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
     // Debug handle for inspecting the scene from the WebView devtools
     if (import.meta.env.DEV) (window as unknown as { __msh3d: typeof state }).__msh3d = state;
 
-    const resize = () => {
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
+    const resize = (size?: { width: number; height: number }) => {
+      const w = Math.max(1, size?.width ?? container.clientWidth);
+      const h = Math.max(1, size?.height ?? container.clientHeight);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.fov = (visitor.enabled && viewer ? longSideFov : verticalFov)(
@@ -855,7 +859,7 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
       ortho.updateProjectionMatrix();
       requestRender();
     };
-    const ro = new ResizeObserver(resize);
+    const ro = new ResizeObserver(() => resize());
     ro.observe(container);
     resize();
 
@@ -1529,6 +1533,8 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
           await waitForModels(15000);
           const c = ctx.current;
           if (!c) throw new Error("3D view not available");
+          const { clientWidth, clientHeight } = c.renderer.domElement;
+          c.resize(captureSize(clientWidth, clientHeight));
           // Same as the render loop: the sky dome stays centered on the viewer
           const cam = c.view();
           if (c.sky) {
@@ -1538,6 +1544,7 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
           c.renderer.render(c.scene, cam);
           // Read the canvas right after rendering (no preserveDrawingBuffer needed)
           const data = c.renderer.domElement.toDataURL("image/png");
+          c.resize();
           await api.captureResult(requestId, data, null);
         } catch (err) {
           await api.captureResult(requestId, null, String(err));
