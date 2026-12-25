@@ -360,6 +360,12 @@ fn furniture_replace_keeps_the_place_of_the_piece() {
             json!({ "catalog_id": stool, "x": x, "y": 150, "angle_deg": 90, "elevation": 12 }),
         )));
     }
+    run(
+        &r,
+        &mut doc,
+        "furniture_update",
+        json!({ "id": ids[0], "notes": "https://shop.example" }),
+    );
     let before = snapshot(&doc);
     run(
         &r,
@@ -368,6 +374,11 @@ fn furniture_replace_keeps_the_place_of_the_piece() {
         json!({ "id": ids[0], "catalog_id": sofa }),
     );
     let p = piece(&doc, &ids[0]);
+    assert!(
+        p.properties
+            .iter()
+            .any(|pr| pr.name == "mySweetHome.notes" && pr.value == "https://shop.example")
+    );
     assert_eq!(p.attrs.name, "Sofa Qx7");
     assert_eq!(p.attrs.catalog_id.as_deref(), Some(sofa.as_str()));
     assert_eq!((p.attrs.x, p.attrs.y), (100.0, 150.0));

@@ -125,6 +125,11 @@ struct UpdateParams {
     shininess: Option<f32>,
     /// Description of the piece, "" to remove it
     description: Option<String>,
+    /// Notes of the user on the piece, e.g. links to products found in shops: free text with
+    /// line breaks, "" to remove them. Web addresses are shown as links. This replaces the
+    /// notes: read them with home_describe first to add to them. Not for stairs, roofs and
+    /// floor openings
+    notes: Option<String>,
     /// Price (in `currency`); a negative value removes it
     price: Option<f64>,
     /// Value added tax in percent of the price (e.g. 8.1); a negative value removes it
@@ -364,7 +369,7 @@ pub(super) fn register(r: &mut Registry) {
     r.add(
         "furniture_replace",
         "Replaces pieces of furniture by a piece from the catalog. ID, position, angle, \
-         elevation, level, visibility and mirroring stay; name, model, size and materials come \
+         elevation, level, visibility, mirroring and notes stay; name, model, size and materials come \
          from the catalog (the size stays with keep_size).",
         true,
         |doc, p: ReplaceParams| {
@@ -391,6 +396,10 @@ pub(super) fn register(r: &mut Registry) {
                 {
                     // The depth of a door or window is fitted to its wall
                     new.attrs.depth = old.attrs.depth;
+                }
+                let notes = old.properties.iter().find(|pr| pr.name == NOTES_PROPERTY);
+                if let Some(notes) = notes.map(|pr| pr.value.clone()) {
+                    set_property(&mut new, NOTES_PROPERTY, Some(notes));
                 }
                 *old = new;
             }
@@ -457,7 +466,8 @@ pub(super) fn register(r: &mut Registry) {
     );
     r.add(
         "furniture_update",
-        "Moves, rotates, resizes, renames, colors, mirrors or hides a piece of furniture, or \
+        "Moves, rotates, resizes, renames, colors, mirrors or hides a piece of furniture, sets \
+         its notes (e.g. links to products), or \
          marks it as reference object and sets how the plan shows it (or several pieces \
          with ids; x and y only for one piece).",
         true,
@@ -658,6 +668,23 @@ pub(super) fn register(r: &mut Registry) {
                         });
                     }
                 }
+                if let Some(v) = &p.notes {
+                    let built = [
+                        super::stair::STAIR_PROPERTY,
+                        super::roof::ROOF_PROPERTY,
+                        super::opening::OPENING_PROPERTY,
+                    ];
+                    if piece
+                        .properties
+                        .iter()
+                        .any(|pr| built.contains(&pr.name.as_str()))
+                    {
+                        return Err(CommandError::failed(
+                            "stairs, roofs and floor openings have no notes",
+                        ));
+                    }
+                    set_property(piece, NOTES_PROPERTY, clean_notes(v));
+                }
                 if let Some(v) = p.plan_visible {
                     set_property(piece, PLAN_HIDDEN_PROPERTY, (!v).then(|| "true".into()));
                 }
@@ -773,6 +800,21 @@ fn register_align(r: &mut Registry) {
     );
 }
 
+/// Notes as they are stored: line breaks as `\n`, without characters XML cannot hold (they
+/// would make the file unreadable); `None` if nothing but blanks is left.
+fn clean_notes(text: &str) -> Option<String> {
+    let text: String = text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| {
+            matches!(c, '\n' | '\t') || (*c >= ' ' && !matches!(c, '\u{fffe}' | '\u{ffff}'))
+        })
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 /// Sets or removes a property of our own on a piece.
 pub(super) fn set_property(piece: &mut Piece, name: &str, value: Option<String>) {
     piece.properties.retain(|pr| pr.name != name);
@@ -838,6 +880,10 @@ fn normalize_angle(a: f32) -> f32 {
 /// Piece property with the opening angle of a lamp's light cone in degrees (our own; Sweet
 /// Home 3D keeps it and lights in all directions).
 pub const SPOT_ANGLE_PROPERTY: &str = "mySweetHome.spotAngle";
+
+/// Piece property with the notes of the user, e.g. links to products (our own; Sweet Home 3D
+/// keeps it but does not show it).
+pub const NOTES_PROPERTY: &str = "mySweetHome.notes";
 
 /// Piece property marking a reference object such as terrain or a scan (our own; Sweet Home 3D
 /// keeps it and treats the piece as any other).
