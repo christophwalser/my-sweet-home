@@ -1326,3 +1326,76 @@ fn align_points_fits_the_middle_or_resizes() {
     );
     assert!(e.contains("unknown piece"), "{e}");
 }
+
+const NOTES: &str = "Bank \"Äspö\" <199.->\n\nhttps://shop.example/p?a=1&b=2";
+
+fn notes(doc: &Document, id: &str) -> Vec<String> {
+    piece(doc, id)
+        .properties
+        .iter()
+        .filter(|pr| pr.name == "mySweetHome.notes")
+        .map(|pr| pr.value.clone())
+        .collect()
+}
+
+#[test]
+fn notes_are_set_kept_on_save_described_and_removed() {
+    let r = Registry::standard();
+    let mut doc = plain_home(&r);
+    let before = snapshot(&doc);
+    // Pasted text: Windows line breaks, blanks around it and a character XML cannot hold
+    let pasted = format!("  {}\u{b}\r\n", NOTES.replace('\n', "\r\n"));
+    run(
+        &r,
+        &mut doc,
+        "furniture_update",
+        json!({ "id": "chair", "notes": pasted }),
+    );
+    let after = snapshot(&doc);
+    assert_eq!(notes(&doc, "chair"), [NOTES]);
+    check_undo_redo(&r, &mut doc, &before, &after);
+
+    let mut reopened = save_and_reopen(&r, &mut doc, "notes_are_set_kept_on_save");
+    assert_eq!(notes(&reopened, "chair"), [NOTES]);
+
+    let home = run(&r, &mut reopened, "home_describe", json!({}));
+    let described = |id: &str| {
+        let list = home["furniture"].as_array().unwrap();
+        list.iter().find(|f| f["id"] == id).unwrap()["notes"].clone()
+    };
+    assert_eq!(described("chair"), json!(NOTES));
+    assert_eq!(described("table"), Value::Null);
+
+    // Nothing but blanks counts as no notes
+    run(
+        &r,
+        &mut doc,
+        "furniture_update",
+        json!({ "id": "chair", "notes": " \n " }),
+    );
+    assert!(notes(&doc, "chair").is_empty());
+}
+
+#[test]
+fn notes_stay_with_copies_and_are_refused_for_stairs() {
+    let r = Registry::standard();
+    let mut doc = plain_home(&r);
+    run(
+        &r,
+        &mut doc,
+        "furniture_update",
+        json!({ "id": "chair", "notes": NOTES }),
+    );
+    let copy = run(&r, &mut doc, "edit_duplicate", json!({ "ids": ["chair"] }));
+    let copy = copy["ids"][0].as_str().unwrap();
+    assert_eq!(notes(&doc, copy), [NOTES]);
+
+    let stair = run(&r, &mut doc, "stair_add", json!({ "x": 300, "y": 280 }));
+    let e = run_err(
+        &r,
+        &mut doc,
+        "furniture_update",
+        json!({ "id": stair["id"], "notes": NOTES }),
+    );
+    assert!(e.contains("have no notes"), "{e}");
+}

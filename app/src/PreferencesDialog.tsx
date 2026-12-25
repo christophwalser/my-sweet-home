@@ -494,6 +494,14 @@ export default function PreferencesDialog({
                   />
                 )}
                 <Check
+                  label={t("Note marks in the plan")}
+                  hint={t(
+                    "Marks the furniture with notes with a small yellow sheet; the notes always show in the properties",
+                  )}
+                  checked={p.noteMarks}
+                  onChange={(noteMarks) => set({ noteMarks })}
+                />
+                <Check
                   label={t("Catalog preview")}
                   hint={t("Larger picture and details while pointing at furniture or textures")}
                   checked={p.catalogPreview}

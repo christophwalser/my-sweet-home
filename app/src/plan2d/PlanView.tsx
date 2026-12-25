@@ -28,7 +28,9 @@ import {
 import { useCatalogPrefs } from "../catalog/catalogPrefs";
 import { evalLength } from "../expression";
 import { t } from "../i18n";
+import { useLayoutStore } from "../layout/layout";
 import { forEachPiece, type Home, type Piece, type Pt } from "../model";
+import { notesOf } from "../notes";
 import { perfMark } from "../perfMarks";
 import {
   magnetismActive,
@@ -103,6 +105,7 @@ import {
   selectionJoints,
   slideInWall,
 } from "./moving";
+import { NOTE_MARK_SIZE, notablePiece } from "./noteMark";
 import { type NudgeQueue, newNudgeQueue, nudgeDone, queueNudge } from "./nudge";
 import {
   type DraftKind,
@@ -325,6 +328,7 @@ export default function PlanView() {
   const showGrid = usePreferences((s) => s.grid);
   const gridSpacing = usePreferences((s) => s.gridSpacing);
   const backgroundOpacity = usePreferences((s) => s.backgroundOpacity);
+  const noteMarks = usePreferences((s) => s.noteMarks);
   const lengthDecimals = usePreferences((s) => s.lengthDecimals);
   const unit = usePreferences((s) => s.unit);
   const roomRendering = usePreferences((s) => s.roomRendering);
@@ -657,6 +661,7 @@ export default function PlanView() {
       grid: showGrid,
       gridSpacing,
       backgroundOpacity: backgroundOpacity / 100,
+      noteMark: noteMarks ? NOTE_MARK_SIZE * devicePixelRatio : 0,
     });
     // The status bar names the zoom and the distance of the grid lines
     const shownScale = viewRef.current.scale;
@@ -840,6 +845,7 @@ export default function PlanView() {
     // image it was created with: a new choice showed only after the next change of a tool
     gridSpacing,
     backgroundOpacity,
+    noteMarks,
   ]);
 
   drawRef.current = draw;
@@ -1983,6 +1989,19 @@ export default function PlanView() {
         items.push(reg("furniture.distributeH"), reg("furniture.distributeV"));
       }
     }
+    const noted = sel.length === 1 ? notablePiece(home, sel[0]) : null;
+    if (noted) {
+      items.push(
+        { separator: true },
+        {
+          label: notesOf(noted) ? t("Edit notes") : t("Add notes"),
+          action: () => {
+            useLayoutStore.getState().update({ rightHidden: false });
+            useUi.getState().setEditingNotes(sel[0]);
+          },
+        },
+      );
+    }
     // A ruler parallel to the selected wall or ruler, at a typed or dragged distance
     const guide =
       sel.length === 1 ? levelGuides(home, effectiveLevel).find((g) => g.id === sel[0]) : undefined;
@@ -2645,6 +2664,7 @@ export default function PlanView() {
     gridSpacing,
     lengthDecimals,
     backgroundOpacity,
+    noteMarks,
   ]);
 
   // Actions of the menus, the tool bar and the command search

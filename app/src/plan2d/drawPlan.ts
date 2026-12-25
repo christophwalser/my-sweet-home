@@ -26,12 +26,14 @@ import {
   wallAtLevel,
   wallPolygon,
 } from "../model";
+import { notesOf } from "../notes";
 import { type Underlay, usePreferences } from "../preferences";
 import { formatArea, formatLength as formatUnitLength } from "../units";
 import { baseboardOf, baseboardPolygon } from "../view3d/wallSides";
 import { curveSegments, polylinePath } from "./curve";
 import { type DimensionStyle, dimensionStyle, formatDimension } from "./dimensionStyle";
 import { distanceToSegment, pointInPolygon } from "./interaction";
+import { drawNoteMark, noteMarkAt } from "./noteMark";
 import { openedWalls } from "./openedWalls";
 import { type RoofData, roofLines, roofOf } from "./roof";
 import type { SectionCut } from "./section";
@@ -261,7 +263,13 @@ export function drawPlan(
   view: ViewTransform,
   input: PlanInput,
   colors: PlanColors,
-  options: { grid?: boolean; gridSpacing?: number; backgroundOpacity?: number } = {},
+  options: {
+    grid?: boolean;
+    gridSpacing?: number;
+    backgroundOpacity?: number;
+    /** Size of the mark on pieces with notes in device pixels; without it none are drawn */
+    noteMark?: number;
+  } = {},
 ): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = colors.background;
@@ -556,6 +564,16 @@ export function drawPlan(
   // Compass
   const compass = home.compass?.attrs;
   if (compass && compass.visible !== false) drawCompass(ctx, compass, colors, px);
+
+  // Marks of the pieces with notes, on top of everything
+  if (options.noteMark) {
+    const size = options.noteMark * px;
+    for (const p of pieces) {
+      if (p.attrs.visible === false || backdrop.has(p) || !notesOf(p)) continue;
+      const at = noteMarkAt(p, size);
+      if (at) drawNoteMark(ctx, at, size);
+    }
+  }
 }
 
 /** Adds the points as a connected path (moveTo + lineTo) to the current path. */

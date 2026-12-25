@@ -28,6 +28,9 @@ All notable changes to this project are documented in this file. The format foll
 - The browser version speaks MCP over the network (`/mcp`): Claude Code can list, create, change and
   save the homes of the server, and the browsers show each change at once.
 - The browser version can show the 3D view in its own window, e.g. on a second screen.
+- Notes on placed furniture, e.g. links to products found in shops (`furniture_update` with `notes`):
+  web addresses open in the browser, a mark in the plan can show which pieces have
+  notes (preferences, off by default).
 
 ### Fixed
 

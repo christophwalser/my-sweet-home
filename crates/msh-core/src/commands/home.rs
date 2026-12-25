@@ -210,7 +210,7 @@ pub(crate) fn describe(doc: &Document, level: Option<&str>) -> CommandResult {
                     if !filter(&a.level) {
                         continue;
                     }
-                    out.push(json!({
+                    let mut piece = json!({
                         "id": a.id,
                         "name": a.name,
                         "kind": match p.kind {
@@ -229,7 +229,15 @@ pub(crate) fn describe(doc: &Document, level: Option<&str>) -> CommandResult {
                         "depth": round2(a.depth),
                         "height": round2(a.height),
                         "visible": a.is_visible(),
-                    }));
+                    });
+                    let notes = p
+                        .properties
+                        .iter()
+                        .find(|pr| pr.name == super::furniture::NOTES_PROPERTY);
+                    if let Some(notes) = notes {
+                        piece["notes"] = json!(notes.value);
+                    }
+                    out.push(piece);
                 }
                 Furniture::Group(g) => walk(&g.items, out, filter),
             }

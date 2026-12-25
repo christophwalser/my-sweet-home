@@ -16,6 +16,7 @@ import {
   sectionSnaps,
   type Wall,
 } from "../model";
+import { notesOf } from "../notes";
 import { startAlignPoints } from "../plan2d/alignPoints";
 import { chainOf, elevationMarkOf, selectedChain } from "../plan2d/dimensionStyle";
 import { DEFAULT_ROOM_FONT } from "../plan2d/drawPlan";
@@ -47,6 +48,7 @@ import {
 } from "./fields";
 import LocationFields from "./LocationFields";
 import MultiPanel, { common, commonTexture } from "./MultiPanel";
+import NotesField from "./NotesField";
 import OpeningDistances from "./OpeningDistances";
 import { type Dimension, resizedPiece } from "./pieceSize";
 import ReferenceList from "./ReferenceList";
@@ -1235,6 +1237,7 @@ export default function PropertiesPanel() {
           value={a.description ?? ""}
           onCommit={set("description")}
         />
+        <NotesField key={id} id={id} value={notesOf(p)} onCommit={set("notes")} />
         <Section id="piece.place" title={t("Size and position")}>
           <SizeFields piece={p} run={run} />
           {home.levels.length > 1 && (

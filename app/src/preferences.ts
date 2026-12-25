@@ -36,6 +36,8 @@ export type Preferences = {
   backgroundOpacity: number;
   /** Furniture in the plan seen from above (rendered from the model) instead of its icon */
   furnitureTopView: boolean;
+  /** Mark on pieces with notes in the plan (off at first); the notes always show in the properties */
+  noteMarks: boolean;
   /** Rooms in the plan: their floor color or texture, or one neutral color */
   roomRendering: "floor" | "monochrome";
   /** Colors of the marks of the left and right wall sides */
@@ -113,6 +115,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   underlay: "below",
   backgroundOpacity: 70,
   furnitureTopView: true,
+  noteMarks: false,
   roomRendering: "floor",
   leftSideColor: "#e8913a",
   rightSideColor: "#2bb3a3",

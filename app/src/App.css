@@ -354,6 +354,7 @@ input[type="radio"]:focus-visible,
 
 .libed-field input[type="text"],
 .libed-field textarea,
+.notes-field textarea,
 .import-textures-table input[type="text"],
 .prop-row input[type="text"] {
   font: inherit;
@@ -367,10 +368,40 @@ input[type="radio"]:focus-visible,
 
 .libed-field input[type="text"]:focus,
 .libed-field textarea:focus,
+.notes-field textarea:focus,
 .import-textures-table input[type="text"]:focus,
 .prop-row input[type="text"]:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
+}
+
+.notes-field label {
+  display: grid;
+  gap: 4px;
+}
+
+.notes-field textarea {
+  width: 100%;
+  /* Grows with wrapped lines too; elsewhere the number of rows counts */
+  field-sizing: content;
+  min-height: 48px;
+  max-height: 240px;
+  resize: vertical;
+}
+
+.notes-links {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.notes-links a {
+  display: block;
+  overflow: hidden;
+  color: var(--accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .prop-row input[aria-invalid="true"] {
