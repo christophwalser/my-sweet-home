@@ -44,8 +44,9 @@ It is an application for one person in the home network. No login, no user accou
 - A native Android app or an entry in an app store.
 - Rendering 3D images, photos or videos on the server (it has no need for a graphics card).
 - Comments, drawing on the plan or measuring in the viewer (possible later).
-- Exports, printing, photos, videos and a separate 3D window in the browser: they stay with the
-  Windows app **[user, 2026-12-23]**. A home gets there with Download.
+- Exports, printing, photos and videos in the browser: they stay with the Windows app
+  **[user, 2026-12-23]**. (The separate 3D window was on this list until 2026-12-25, see
+  `2026-12-25-web-3d-window-design.md`.) A home gets there with Download.
 - Publishing the server as a product: no public release artifact, no support for other
   installations **[call]**. The code is part of the public repository like the rest.
 

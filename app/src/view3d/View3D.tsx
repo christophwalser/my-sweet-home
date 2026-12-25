@@ -1846,7 +1846,8 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
           onSettings={() => (settingsOpen ? closeDialog() : openDialog("settings3d"))}
           thumbnails={(poses) => ctx.current?.thumbnails(poses) ?? []}
           leading={
-            IN_OWN_WINDOW && (
+            IN_OWN_WINDOW &&
+            platform.can.files && (
               <>
                 <button
                   type="button"

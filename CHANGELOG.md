@@ -27,6 +27,7 @@ All notable changes to this project are documented in this file. The format foll
   they happen and loads pictures in a smaller size.
 - The browser version speaks MCP over the network (`/mcp`): Claude Code can list, create, change and
   save the homes of the server, and the browsers show each change at once.
+- The browser version can show the 3D view in its own window, e.g. on a second screen.
 
 ### Fixed
 

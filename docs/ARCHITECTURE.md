@@ -465,7 +465,10 @@ furniture is read by its home reader.
   local storage. Plan and 3D view can be maximized or minimized; a collapsed pane comes back
   through the bar at the split (button or drag). The 3D view can open in a separate window
   (`index.html#view3d`), which follows the open home through the `home-changed` event and
-  shares the selected level and view mode with the main window (`ui-state` event).
+  shares the selected level and view mode with the main window (`ui-state` event). In the browser
+  version it is a pop-up (`web/View3DPage.tsx`) with its own connection to the server. The two pages
+  talk through `window.opener` and `postMessage` (`web/windows.ts`), changes of either count as own
+  in both, and the editor passes questions for an image of the 3D view on to it.
 - Levels are renamed by double-clicking their tab; a new level starts in rename mode.
 
 ### 4.15 Status after P6a (2026-11-07)

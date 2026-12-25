@@ -36,23 +36,23 @@ platform implements the window functions of `Platform` with it, so `layout/view3
   `answerThroughPartner(answer): boolean`, `startWindows(): () => void`
 - `Platform.can.view3dWindow: boolean`; `Platform.clientIds(): string[] | null` replaces `clientId()`
 
-- [ ] Failing tests: events arrive only from the partner and the own origin; a reloaded editor finds its window;
+- [x] Failing tests: events arrive only from the partner and the own origin; a reloaded editor finds its window;
   closing is told once; blocked window throws; the client of the partner counts as own; an answer to a passed-on
   question goes back to the editor; renaming keeps the hash
-- [ ] Implement, tests pass, commit
+- [x] Implement, tests pass, commit
 
 ### Task 2: Editor and 3D page
 
 **Files:** create `app/src/web/View3DPage.tsx`; modify `WebApp.tsx`, `Editor.tsx`, `View3DWindow.tsx`, `App.tsx`,
 `ui/commands.ts`, `errorText.ts`, `ui/webCommands.test.ts`, translations.
 
-- [ ] Failing tests: `view3d.detach` is offered in the browser; a blocked window leaves `detached` false
-- [ ] The shared state starts when the home is there; full screen button; closes with the editor
-- [ ] Tests, types, lint, i18n pass, commit
+- [x] Failing tests: `view3d.detach` is offered in the browser; a blocked window leaves `detached` false
+- [x] The shared state starts when the home is there; full screen button; closes with the editor
+- [x] Tests, types, lint, i18n pass, commit
 
 ### Task 3: Documentation and real browsers
 
-- [ ] `ARCHITECTURE.md`, online version design, `CHANGELOG.md`
-- [ ] `scripts/check.ps1` passes
-- [ ] Real server and browser: open, select both ways, change, undo, reload of each window, close of each window,
+- [x] `ARCHITECTURE.md`, online version design, `CHANGELOG.md`
+- [x] The frontend checks of `scripts/check.ps1` pass (no Rust code changed)
+- [x] Real server and browser: open, select both ways, change, undo, reload of each window, close of each window,
   rename, `view_3d_image` with the editor used last
