@@ -114,6 +114,26 @@ other internal names.
   to home screen" › "Install" in the menu of Chrome makes it an app of its own.
 - On the phone **without** Wi-Fi and VPN the name must not show the page.
 
+## 8. Connect Claude (optional)
+
+Claude Code on a PC in the home network or the VPN can work on the homes of the server:
+
+```powershell
+claude mcp add --transport http --scope user my-sweet-home-server https://<name>/mcp
+```
+
+`claude mcp list` shows whether it is connected. Then ask, for example: "List the homes on
+my-sweet-home-server". Browsers that have the home open show each change at once.
+
+- Claude can create, change and save homes and import files of the PC. It cannot delete, rename or
+  replace homes. There is no login here either: every program that reaches the name can do the same.
+- For an image of the 3D view the home must be open in the full editor of a browser. The image of
+  the plan always works.
+- The chat on claude.ai and in the phone app cannot connect: their connectors come from the
+  internet. Do not open the name for them.
+- `nginx.conf` needs nothing more. In Nginx Proxy Manager neither: the server tells nginx to pass
+  answers on at once.
+
 ## Where things are
 
 | In the container | |

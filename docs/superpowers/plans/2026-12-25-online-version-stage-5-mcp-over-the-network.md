@@ -39,11 +39,11 @@
 
 Rust 1.101 came out between the pull request of stage 4 and its merge; its clippy has a new rule. Commit of its own, goes to `main` before the rest as a small pull request.
 
-**Files:** Modify `crates/msh-geometry/src/lib.rs:239`, `scripts/check-linux.ps1`, `scripts/build-server.ps1`
+**Files:** Modify `crates/msh-geometry/src/lib.rs`, `crates/msh-core/src/commands/{flip,rotate,wall}.rs`
 
-- [ ] `rust:1.99-bookworm` → `rust:1.101-bookworm` in both scripts. Run `.\scripts\check-linux.ps1`; expected: FAIL with "unnecessary closure used with `bool::then`".
+- [ ] The image `rust:1.101-bookworm` is not published yet, so both scripts stay at 1.99. Run clippy 1.101 (`rustup toolchain install 1.101.0` in the image of 1.99) on a copy; expected: FAIL with "unnecessary closure used with `bool::then`".
 - [ ] `then(|| (…))` → `then_some((…))`. Both values are plain divisions of floats, so computing them for `len == 0` does no harm. Fix whatever clippy reports in the crates it did not reach before.
-- [ ] Run `.\scripts\check-linux.ps1`; expected: "All checks on Linux passed." Clippy for `msh-app` runs in CI only, the PC has Rust 1.99.
+- [ ] Run it again; expected: no findings. Clippy for `msh-app` runs in CI only, the PC has Rust 1.99.
 - [ ] Commit `Fix the new clippy findings of Rust 1.101`.
 
 ### Task 2: The protocol in `msh-core`

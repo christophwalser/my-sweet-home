@@ -25,6 +25,8 @@ All notable changes to this project are documented in this file. The format foll
 - Viewer for phones in the browser version: plan, 3D view and virtual visit by touch, for looking
   only. A tap on the plan puts the person of the visit there. It shows changes made in an editor as
   they happen and loads pictures in a smaller size.
+- The browser version speaks MCP over the network (`/mcp`): Claude Code can list, create, change and
+  save the homes of the server, and the browsers show each change at once.
 
 ### Fixed
 

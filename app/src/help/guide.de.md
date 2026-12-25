@@ -206,6 +206,7 @@ Alles, was das Fenster kann, ist auch ein Befehl für Skripte und KI-Assistenten
 
 - `msh` auf der Kommandozeile arbeitet mit Dateien (`msh exec` liest einen Befehl pro Zeile) oder, mit `--live`, mit dem Haus, das im Fenster offen ist.
 - `msh mcp` startet einen Server für KI-Assistenten wie Claude (Model Context Protocol). Sie können Häuser bauen und ändern, Bilder der 3D-Ansicht aufnehmen und ihre Arbeit prüfen.
+- Der Server der Browser-Version bietet dasselbe für seine Häuser unter `/mcp` seiner Adresse. Claude Code verbindet sich mit `claude mcp add --transport http --scope user my-sweet-home-server https://…/mcp`; offene Browser zeigen jede Änderung sofort.
 
 `msh commands` listet alle Befehle mit ihren Parametern.
 
