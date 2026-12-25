@@ -43,6 +43,11 @@ pub trait Windows: Send + Sync + 'static {
     fn is_open(&self, window: &str) -> bool;
     /// Sends an event with its payload as JSON to one window.
     fn send(&self, window: &str, event: &str, json: String) -> Result<(), String>;
+    /// Sends an event that somebody has to answer. Where several people have a home open, one of
+    /// them is asked.
+    fn ask(&self, window: &str, event: &str, json: String) -> Result<(), String> {
+        self.send(window, event, json)
+    }
     /// Sends an event to all windows.
     fn send_all(&self, event: &str, json: String) -> Result<(), String>;
 }

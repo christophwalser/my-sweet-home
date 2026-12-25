@@ -24,6 +24,8 @@ use tokio::sync::mpsc;
 /// Names Claude in the updates the browsers get, as the ID of a browser names that one.
 const BY_CLAUDE: &str = "mcp";
 
+const NO_EDITOR: &str = "open the home in a browser with the full editor to see it in 3D";
+
 /// Messages that may wait for a browser before it is disconnected.
 const WAITING: usize = 256;
 
@@ -42,6 +44,8 @@ struct Entry {
     home: String,
     role: Access,
     queue: mpsc::Sender<Arc<str>>,
+    /// When it connected or ran a command last
+    active: Instant,
 }
 
 #[derive(Default)]
@@ -70,6 +74,22 @@ impl Browsers {
 
     fn find(&self, client: &str) -> Option<(String, Access)> {
         self.lock().get(client).map(|e| (e.home.clone(), e.role))
+    }
+
+    fn used(&self, client: &str) {
+        if let Some(e) = self.lock().get_mut(client) {
+            e.active = Instant::now();
+        }
+    }
+
+    /// The editor of a home that was used last.
+    fn last_editor(&self, home: &str) -> Option<String> {
+        let entries = self.lock();
+        let editors = entries
+            .iter()
+            .filter(|(_, e)| e.home == home && e.role == Access::Editor);
+        let last = editors.max_by_key(|(_, e)| e.active);
+        last.map(|(id, _)| id.clone())
     }
 
     /// Number of browsers of each home that has any.
@@ -112,6 +132,14 @@ impl Windows for Fan {
             self.0
                 .send(&event_text(event, &json), |_, e| e.home == home);
         }
+        Ok(())
+    }
+
+    fn ask(&self, window: &str, event: &str, json: String) -> Result<(), String> {
+        let editor = name_of(window).and_then(|home| self.0.last_editor(home));
+        let editor = editor.ok_or(NO_EDITOR)?;
+        self.0
+            .send(&event_text(event, &json), |client, _| client == editor);
         Ok(())
     }
 
@@ -171,8 +199,18 @@ pub struct ListedHome {
 struct Message {
     id: Value,
     execute: Option<Execute>,
+    answer: Option<Answer>,
     #[serde(default)]
     ping: bool,
+}
+
+/// The answer of a page to a question (see `Windows::ask`).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Answer {
+    request_id: u64,
+    data: Option<String>,
+    error: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -300,6 +338,7 @@ impl Hub {
                 home: name.to_owned(),
                 role,
                 queue,
+                active: Instant::now(),
             };
             self.browsers.lock().insert(id.clone(), entry);
             // A change just now may have missed the browser
@@ -358,6 +397,11 @@ impl Hub {
                 execute: Some(call),
                 ..
             }) => (id, self.execute(client, &call.command, call.params)),
+            Ok(Message {
+                id,
+                answer: Some(answer),
+                ..
+            }) => (id, self.take_answer(client, answer)),
             _ => (Value::Null, Err("not a message".to_owned())),
         };
         let answer = match result {
@@ -367,9 +411,24 @@ impl Hub {
         self.browsers.send(&answer, |c, _| c == client);
     }
 
+    fn take_answer(&self, client: &str, answer: Answer) -> Result<String, String> {
+        let (_, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
+        if role != Access::Editor {
+            return Err("only an editor is asked".into());
+        }
+        let result = match answer.data {
+            Some(data) => Ok(data),
+            None => Err(answer.error.unwrap_or_else(|| "no answer".into())),
+        };
+        // Nobody may wait for it any more
+        self.host.finish_capture(answer.request_id, result);
+        Ok("null".into())
+    }
+
     /// Runs a command of a browser and returns the result as JSON.
     fn execute(&self, client: &str, command: &str, params: Value) -> Result<String, String> {
         let (home, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
+        self.browsers.used(client);
         let params = self.checked(role, command, params)?;
         let result = self.run(&home, client, command, params.clone());
         if !result.as_ref().is_err_and(|e| e == NOT_OPEN) {
@@ -391,18 +450,11 @@ impl Hub {
     ) -> Result<Value, String> {
         let params = self.checked(Access::Editor, command, params)?;
         let needs_home = msh_host::lane(command) == Lane::Home;
-        let home = match home {
-            Some(home) => home,
-            None if needs_home => return Err("'home' is missing (see home_list)".into()),
-            None => "",
+        let home = if needs_home {
+            self.open_for_claude(home)?
+        } else {
+            ""
         };
-        if needs_home {
-            let opened = self.ensure_open(&mut self.lock(), home);
-            opened.map_err(|e| match e {
-                Error::Missing => format!("{e} (see home_list)"),
-                e => e.to_string(),
-            })?;
-        }
         let result = self.run(home, BY_CLAUDE, command, params);
         if needs_home {
             // A home without a browser: a file saved just now is no change by hand
@@ -417,6 +469,24 @@ impl Hub {
             _ => e,
         })?;
         serde_json::from_str(&result).map_err(|e| e.to_string())
+    }
+
+    fn open_for_claude<'a>(&self, home: Option<&'a str>) -> Result<&'a str, String> {
+        let home = home.ok_or("'home' is missing (see home_list)")?;
+        let opened = self.ensure_open(&mut self.lock(), home);
+        opened.map_err(|e| match e {
+            Error::Missing => format!("{e} (see home_list)"),
+            e => e.to_string(),
+        })?;
+        Ok(home)
+    }
+
+    /// An image of the 3D view for Claude, drawn by the editor of the home that was used last.
+    /// Waits for it, so it must run beside the network (`spawn_blocking`).
+    pub fn view_3d(&self, home: Option<&str>, mode: Option<String>) -> Result<Value, String> {
+        let home = key(self.open_for_claude(home)?);
+        let image = self.host.capture_3d(Some(&home), mode);
+        tokio::runtime::Handle::current().block_on(image)
     }
 
     /// Checks whether somebody may run a command with these parameters, and turns the files and

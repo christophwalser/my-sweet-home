@@ -89,11 +89,17 @@ test("the kind of view follows own commands only", () => {
 });
 
 test("on the desktop every update is own", () => {
-  expect(isOwn(undefined, null)).toBe(true);
-  expect(isOwn("a", "a")).toBe(true);
-  expect(isOwn("b", "a")).toBe(false);
+  expect(isOwn(undefined, null, "editor")).toBe(true);
+  expect(isOwn("a", "a", "editor")).toBe(true);
+  expect(isOwn("b", "a", "editor")).toBe(false);
   // Made by the server itself, e.g. when the file was replaced
-  expect(isOwn(undefined, "a")).toBe(false);
+  expect(isOwn(undefined, "a", "editor")).toBe(false);
+});
+
+test("editors follow Claude, viewers do not", () => {
+  expect(isOwn("mcp", "a", "editor")).toBe(true);
+  expect(isOwn("mcp", "a", "viewer")).toBe(false);
+  expect(isOwn("a", "a", "viewer")).toBe(true);
 });
 
 test("another home gets a new view", () => {

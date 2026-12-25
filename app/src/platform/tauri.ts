@@ -36,6 +36,7 @@ export const tauri: Platform = {
     return getCurrentWebviewWindow().label;
   },
   clientId: () => null,
+  role: () => "editor",
   invoke,
   // The custom `msh` URI scheme is served under this address on Windows
   resourceBase: "http://msh.localhost",

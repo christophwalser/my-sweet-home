@@ -89,6 +89,11 @@ export class Connection {
     return this.call({ execute: { command, params } });
   }
 
+  /** Answers a question that came as an event. */
+  answer(answer: Record<string, unknown>): Promise<unknown> {
+    return this.call({ answer });
+  }
+
   /** The network is back or the page is seen again: connects or checks at once. */
   retry(): void {
     if (this.closed) return;

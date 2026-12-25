@@ -35,6 +35,9 @@ export type SaveFileOptions = { defaultPath?: string; filters?: FileFilter[] };
  * What differs between the desktop app and the browser. The rest of the frontend knows neither
  * Tauri nor the server.
  */
+/** What a window may do: a viewer only looks, the server refuses everything else. */
+export type Role = "editor" | "viewer";
+
 export interface Platform {
   kind: "desktop" | "web";
   /** What the program can do here; the interface leaves out what needs more. */
@@ -54,6 +57,7 @@ export interface Platform {
   readonly windowLabel: string;
   /** Name of this window in `by` of the updates; null: every update counts as its own. */
   clientId(): string | null;
+  role(): Role;
   /** Calls the backend. */
   invoke<T>(
     command: string,

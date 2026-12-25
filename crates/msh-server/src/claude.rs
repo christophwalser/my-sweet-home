@@ -5,12 +5,18 @@
 //! Homes can be created and saved, but not deleted, renamed or replaced.
 
 use crate::hub::Hub;
+use crate::pictures;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use msh_core::access::Access;
-use msh_core::mcp::{self, Tools};
+use msh_core::mcp::{self, Tools, VIEW_3D_TOOL};
 use msh_host::Lane;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+/// Longest side of an image for Claude; it makes larger ones smaller itself.
+const LONGEST_SIDE: u32 = 1568;
 
 pub struct Claude {
     pub hub: Arc<Hub>,
@@ -33,7 +39,8 @@ impl Tools for Claude {
              The homes lie on a server of the user's household. Tools that work on a home need its \
              name as `home`. The user may have the home open and sees each change at once; people \
              may also edit it at the same time, and edit_undo takes back the last change of \
-             anyone. Changes are kept by the server, but only home_save writes them to the file: \
+             anyone. view_3d_image shows the 3D view if the home is open in the full editor of a \
+             browser; view_plan_image always works. Changes are kept by the server, but only home_save writes them to the file: \
              save when the user wants it.\n\
              Imports take files of the server only. A file of your machine is uploaded first, \
              e.g. `curl -T chair.obj -H \"Origin: {origin}\" {origin}/api/uploads/chair.obj`; the \
@@ -66,6 +73,12 @@ impl Tools for Claude {
                 "annotations": { "readOnlyHint": false },
             }),
         ];
+        let mut view = mcp::view_3d_tool(
+            "Returns an image of the 3D view (aerial view or virtual visit). It is drawn by a \
+             browser that has the home open in the full editor, and shows the view there.",
+        );
+        name_the_home(&mut view["inputSchema"]);
+        tools.push(view);
         let commands = self.hub.registry().list().iter();
         tools.extend(commands.filter(|c| c.access != Access::Desktop).map(|c| {
             let mut tool = mcp::tool(c);
@@ -97,12 +110,30 @@ impl Tools for Claude {
                     .map_err(|e| e.to_string())?;
                 Ok(json!({ "name": new.name }))
             }
+            VIEW_3D_TOOL => {
+                let mode = params["mode"].as_str();
+                if !params["mode"].is_null() && !matches!(mode, Some("aerial" | "observer")) {
+                    return Err("unknown 'mode' (aerial or observer)".into());
+                }
+                let home = params["home"].as_str();
+                self.hub.view_3d(home, mode.map(str::to_owned)).map(fitted)
+            }
             _ => {
                 let home = params.as_object_mut().and_then(|p| p.remove("home"));
                 let home = home.as_ref().and_then(Value::as_str);
                 self.hub.execute_for_claude(home, name, params)
             }
         }
+    }
+}
+
+/// The screen of a page can be much larger than what Claude looks at.
+fn fitted(image: Value) -> Value {
+    let data = image["image_base64"].as_str().unwrap_or_default();
+    let data = STANDARD.decode(data).unwrap_or_default();
+    match pictures::fitted(&data, LONGEST_SIDE) {
+        Some(p) => json!({ "mime_type": p.content_type, "image_base64": STANDARD.encode(p.data) }),
+        None => image,
     }
 }
 
@@ -273,6 +304,116 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    /// Asks for an image of the 3D view and waits until the question is on its way.
+    async fn look(hub: &Arc<Hub>, params: Value) -> tokio::task::JoinHandle<Result<Value, String>> {
+        let mut claude = claude(hub);
+        let looking = tokio::task::spawn_blocking(move || claude.call("view_3d_image", params));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        looking
+    }
+
+    fn picture(width: u32, height: u32) -> String {
+        let mut data = std::io::Cursor::new(Vec::new());
+        let image = image::RgbImage::from_fn(width, height, |x, y| {
+            image::Rgb([
+                (x * 7 % 251) as u8,
+                (y * 13 % 241) as u8,
+                (x * y % 239) as u8,
+            ])
+        });
+        image.write_to(&mut data, image::ImageFormat::Png).unwrap();
+        let text = STANDARD.encode(data.into_inner());
+        format!("data:image/png;base64,{text}")
+    }
+
+    #[tokio::test]
+    async fn a_picture_of_a_page_reaches_claude() {
+        let (_data, hub) = hub();
+        let mut a = Tab::open(&hub, "Haus");
+        let looking = look(&hub, json!({ "home": "Haus", "mode": "observer" })).await;
+        let question = a.receive().pop().unwrap();
+        assert_eq!(question["event"], "capture-3d");
+        assert_eq!(question["payload"]["mode"], "observer");
+        assert_eq!(
+            a.answer(&question, Some(&picture(3000, 1500)), None),
+            json!({ "id": 6, "ok": null })
+        );
+        let image = looking.await.unwrap().unwrap();
+        let data = image["image_base64"].as_str().unwrap();
+        let data = STANDARD.decode(data).unwrap();
+        let read = image::load_from_memory(&data).unwrap();
+        // Larger ones only cost Claude more
+        assert_eq!((read.width(), read.height()), (1568, 784));
+        let kind = image::guess_format(&data).unwrap().to_mime_type();
+        assert_eq!(image["mime_type"], kind);
+
+        let looking = look(&hub, json!({ "home": "Haus" })).await;
+        let question = a.receive().pop().unwrap();
+        a.answer(&question, None, Some("3D view not available"));
+        assert_eq!(looking.await.unwrap().unwrap_err(), "3D view not available");
+        let strange = claude(&hub).call("view_3d_image", json!({ "home": "Haus", "mode": "x" }));
+        assert!(strange.is_err());
+        assert!(a.receive().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_editor_used_last_is_asked() {
+        let (_data, hub) = hub();
+        hub.create("Haus 2", 250.0).unwrap();
+        let mut a = Tab::open(&hub, "Haus");
+        let mut b = Tab::open(&hub, "Haus");
+        let mut viewer = Tab::with_role(&hub, "Haus", Access::Viewer);
+        let mut other = Tab::open(&hub, "Haus 2");
+        let looking = look(&hub, json!({ "home": "Haus" })).await;
+        let question = b.receive().pop().unwrap();
+        b.answer(&question, Some(&picture(10, 10)), None);
+        looking.await.unwrap().unwrap();
+        assert!(a.receive().is_empty());
+
+        a.add_wall();
+        b.receive();
+        viewer.ok("home_describe", json!({}));
+        other.add_wall();
+        let looking = look(&hub, json!({ "home": "Haus" })).await;
+        let question = a.receive().pop().unwrap();
+        a.answer(&question, Some(&picture(10, 10)), None);
+        looking.await.unwrap().unwrap();
+        for tab in [&mut b, &mut viewer, &mut other] {
+            assert!(tab.receive().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn without_an_editor_there_is_no_3d_image() {
+        let (_data, hub) = hub();
+        let none = "open the home in a browser with the full editor to see it in 3D";
+        let home = || json!({ "home": "Haus" });
+        assert_eq!(look(&hub, home()).await.await.unwrap().unwrap_err(), none);
+        let mut viewer = Tab::with_role(&hub, "Haus", Access::Viewer);
+        let start = std::time::Instant::now();
+        assert_eq!(look(&hub, home()).await.await.unwrap().unwrap_err(), none);
+        assert!(start.elapsed().as_secs() < 5);
+        assert!(viewer.receive().is_empty());
+        let missing = look(&hub, json!({ "home": "x" })).await.await.unwrap();
+        assert_eq!(
+            missing.unwrap_err(),
+            "there is no home of this name (see home_list)"
+        );
+    }
+
+    #[tokio::test]
+    async fn viewers_cannot_answer() {
+        let (_data, hub) = hub();
+        let mut a = Tab::open(&hub, "Haus");
+        let mut viewer = Tab::with_role(&hub, "Haus", Access::Viewer);
+        let looking = look(&hub, json!({ "home": "Haus" })).await;
+        let question = a.receive().pop().unwrap();
+        let refused = viewer.answer(&question, None, Some("no"));
+        assert!(refused["error"].is_string());
+        a.answer(&question, Some(&picture(10, 10)), None);
+        assert!(looking.await.unwrap().is_ok());
     }
 
     #[test]

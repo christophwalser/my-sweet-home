@@ -1,6 +1,7 @@
 // The home that this page has open on the server.
 
 import { create } from "zustand";
+import type { Role } from "../platform/types";
 import { Connection, type ConnectionState, LOST } from "./connection";
 import { homeAddress, homes } from "./homes";
 
@@ -9,6 +10,7 @@ type Session = {
   home: string | null;
   /** This browser as the server calls it: updates tell who made them */
   client: string | null;
+  role: Role;
   connection: ConnectionState;
   /** Version of the server */
   version: string | null;
@@ -21,6 +23,7 @@ type Session = {
 const NONE: Session = {
   home: null,
   client: null,
+  role: "editor",
   connection: "connecting",
   version: null,
   outdated: false,
@@ -57,8 +60,10 @@ export function execute(command: string, params: Record<string, unknown>): Promi
   return connection?.execute(command, params) ?? Promise.reject(LOST);
 }
 
-/** What a page may do: a viewer only looks, the server refuses everything else. */
-export type Role = "editor" | "viewer";
+/** Answers a question of the server, e.g. for an image of the 3D view. */
+export async function answerQuestion(answer: Record<string, unknown>): Promise<void> {
+  await connection?.answer(answer);
+}
 
 function openSocket(home: string, role: Role): WebSocket {
   const server = window.location.origin.replace(/^http/, "ws");
@@ -74,7 +79,7 @@ export function startSession(
   state: () => { id: number; seq?: number } | null,
   role: Role = "editor",
 ): () => void {
-  useSession.setState({ ...NONE, home });
+  useSession.setState({ ...NONE, home, role });
   let build: string | null = null;
   const started = new Connection(home, {
     open: (name) => openSocket(name, role),

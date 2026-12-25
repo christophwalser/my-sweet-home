@@ -7,7 +7,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
 
-/// Longest side of a small picture in pixels.
+/// Longest side of a small picture in pixels, for a phone.
 const LONGEST_SIDE: u32 = 1024;
 /// Smaller files are sent as they are.
 const WORTH_IT: usize = 64 * 1024;
@@ -30,6 +30,11 @@ pub fn picture(data: &[u8]) -> Option<ImageFormat> {
 /// A smaller version of a picture; `None` if the file itself is the best to send: it is small,
 /// no picture, or cannot be read.
 pub fn small(data: &[u8]) -> Option<Small> {
+    fitted(data, LONGEST_SIDE)
+}
+
+/// Like [`small`], with at most `longest_side` pixels.
+pub fn fitted(data: &[u8], longest_side: u32) -> Option<Small> {
     let format = picture(data)?;
     let mut reader = ImageReader::with_format(Cursor::new(data), format);
     let mut limits = Limits::default();
@@ -41,7 +46,7 @@ pub fn small(data: &[u8]) -> Option<Small> {
         return None;
     }
     let (width, height) = decoder.dimensions();
-    let is_large = width.max(height) > LONGEST_SIDE;
+    let is_large = width.max(height) > longest_side;
     // Making a photo of the same size again would only make it worse
     if !is_large && format == ImageFormat::Jpeg {
         return None;
@@ -51,7 +56,7 @@ pub fn small(data: &[u8]) -> Option<Small> {
     let profile = decoder.icc_profile().ok()?;
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     if is_large {
-        image = image.resize(LONGEST_SIDE, LONGEST_SIDE, FilterType::Triangle);
+        image = image.resize(longest_side, longest_side, FilterType::Triangle);
     }
     image.apply_orientation(orientation);
     let is_transparent =

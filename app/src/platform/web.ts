@@ -2,7 +2,7 @@
 // is a request or not possible here.
 
 import { homes, stageModel } from "../web/homes";
-import { execute, onServerEvent, useSession } from "../web/session";
+import { answerQuestion, execute, onServerEvent, useSession } from "../web/session";
 import { chooseFiles, readFile, storeFiles } from "../web/uploads";
 import type { Platform } from "./types";
 
@@ -19,6 +19,8 @@ const CALLS: Record<string, (args: Args) => unknown> = {
   model_stage: ({ path }) => stageModel(String(path)),
   read_file: ({ path }) => readFile(String(path)),
   app_info: async () => ({ name: "My Sweet Home", version: (await homes.health()).version }),
+  // Without a connection nobody waits for the answer any more
+  capture_result: (answer) => answerQuestion(answer).catch(() => {}),
   // The server opens the home of the address and keeps copies of unsaved homes
   startup_file: () => null,
   startup_recovery: () => null,
@@ -33,6 +35,7 @@ export const web: Platform = {
   can: { files: false, imports: true, windows: false, zoom: false, server: true },
   windowLabel: "main",
   clientId: () => useSession.getState().client,
+  role: () => useSession.getState().role,
   invoke: async <T>(command: string, args: Args | Uint8Array = {}) => {
     const call = CALLS[command] ?? (() => missing(command));
     return (await call(args as Args)) as T;
