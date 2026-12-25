@@ -328,6 +328,7 @@ export default function PlanView() {
   const showGrid = usePreferences((s) => s.grid);
   const gridSpacing = usePreferences((s) => s.gridSpacing);
   const backgroundOpacity = usePreferences((s) => s.backgroundOpacity);
+  const noteMarks = usePreferences((s) => s.noteMarks);
   const lengthDecimals = usePreferences((s) => s.lengthDecimals);
   const unit = usePreferences((s) => s.unit);
   const roomRendering = usePreferences((s) => s.roomRendering);
@@ -660,7 +661,7 @@ export default function PlanView() {
       grid: showGrid,
       gridSpacing,
       backgroundOpacity: backgroundOpacity / 100,
-      noteMark: NOTE_MARK_SIZE * devicePixelRatio,
+      noteMark: noteMarks ? NOTE_MARK_SIZE * devicePixelRatio : 0,
     });
     // The status bar names the zoom and the distance of the grid lines
     const shownScale = viewRef.current.scale;
@@ -844,6 +845,7 @@ export default function PlanView() {
     // image it was created with: a new choice showed only after the next change of a tool
     gridSpacing,
     backgroundOpacity,
+    noteMarks,
   ]);
 
   drawRef.current = draw;
@@ -2662,6 +2664,7 @@ export default function PlanView() {
     gridSpacing,
     lengthDecimals,
     backgroundOpacity,
+    noteMarks,
   ]);
 
   // Actions of the menus, the tool bar and the command search

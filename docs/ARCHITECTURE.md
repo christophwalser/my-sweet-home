@@ -1909,7 +1909,7 @@ again from 180 cm up), and exact floors under doors. Design:
 - `panels/NotesField.tsx` edits them, `notes.ts` finds the web addresses. In the desktop app
   `tauri-plugin-opener` opens the links in the browser of the system; its capability allows only `http`
   and `https`.
-- `plan2d/noteMark.ts` draws the mark. Only the plan of the editor asks `drawPlan` for it; prints and
+- `plan2d/noteMark.ts` draws the mark, only with the preference `noteMarks` (off by default). Only the plan of the editor asks `drawPlan` for it; prints and
   exports are drawn by `msh-export`.
 
 ## 5. Feature scope (parity with SH3D 7.x)

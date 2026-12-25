@@ -13,7 +13,8 @@ at the piece itself and decide later what to buy.
   stays as it is; it often comes from the catalog.
 - Web addresses in the notes are listed below the field and open in the normal browser. Only `http` and
   `https`.
-- A piece with notes has a small mark in the plan of the editor. Prints and exports do not show it.
+- A preference ("Note marks in the plan", General, off by default; asked for by the user after trying it)
+  gives pieces with notes a small mark in the plan of the editor. Prints and exports do not show it.
 - "Edit notes" in the context menu of a piece goes to the field, also when the properties are hidden.
 - Notes stay when the piece is moved, copied or replaced; undo works as for every change.
 - `furniture_update` sets `notes` ("" removes them), `home_describe` returns them: CLI and MCP have both.

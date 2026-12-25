@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { DEFAULT_PREFERENCES } from "../preferences";
 import { makePiece } from "../testFixtures";
 import { noteMarkAt } from "./noteMark";
 
@@ -21,4 +22,8 @@ test("a turned piece has it at the top right too", () => {
 test("a piece smaller than the mark has none, a thin one keeps it near its middle", () => {
   expect(at({ width: 5, depth: 8 })).toBeNull();
   expect(at({ width: 12, depth: 0 })).toEqual([200, 100]);
+});
+
+test("marks are off until the user turns them on", () => {
+  expect(DEFAULT_PREFERENCES.noteMarks).toBe(false);
 });
