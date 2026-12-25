@@ -28,7 +28,9 @@ import {
 import { useCatalogPrefs } from "../catalog/catalogPrefs";
 import { evalLength } from "../expression";
 import { t } from "../i18n";
+import { useLayoutStore } from "../layout/layout";
 import { forEachPiece, type Home, type Piece, type Pt } from "../model";
+import { notesOf } from "../notes";
 import { perfMark } from "../perfMarks";
 import {
   magnetismActive,
@@ -103,6 +105,7 @@ import {
   selectionJoints,
   slideInWall,
 } from "./moving";
+import { NOTE_MARK_SIZE, notablePiece } from "./noteMark";
 import { type NudgeQueue, newNudgeQueue, nudgeDone, queueNudge } from "./nudge";
 import {
   type DraftKind,
@@ -657,6 +660,7 @@ export default function PlanView() {
       grid: showGrid,
       gridSpacing,
       backgroundOpacity: backgroundOpacity / 100,
+      noteMark: NOTE_MARK_SIZE * devicePixelRatio,
     });
     // The status bar names the zoom and the distance of the grid lines
     const shownScale = viewRef.current.scale;
@@ -1982,6 +1986,19 @@ export default function PlanView() {
       if (furniture.length > 2) {
         items.push(reg("furniture.distributeH"), reg("furniture.distributeV"));
       }
+    }
+    const noted = sel.length === 1 ? notablePiece(home, sel[0]) : null;
+    if (noted) {
+      items.push(
+        { separator: true },
+        {
+          label: notesOf(noted) ? t("Edit notes") : t("Add notes"),
+          action: () => {
+            useLayoutStore.getState().update({ rightHidden: false });
+            useUi.getState().setEditingNotes(sel[0]);
+          },
+        },
+      );
     }
     // A ruler parallel to the selected wall or ruler, at a typed or dragged distance
     const guide =

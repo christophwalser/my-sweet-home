@@ -80,6 +80,9 @@ type UiState = {
   /** Level whose name is edited in its tab */
   editingLevel: string | null;
   setEditingLevel: (id: string | null) => void;
+  /** Piece whose notes get the cursor in the properties as soon as they show it */
+  editingNotes: string | null;
+  setEditingNotes: (id: string | null) => void;
   /** Library new catalog items go to (chosen in the library editor; null: the own one) */
   libraryTarget: string | null;
   setLibraryTarget: (path: string | null) => void;
@@ -190,6 +193,8 @@ export const useUi = create<UiState>((set, get) => ({
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
   detached: false,
   setDetached: (detached) => set({ detached }),
+  editingNotes: null,
+  setEditingNotes: (editingNotes) => set({ editingNotes }),
   editingLevel: null,
   setEditingLevel: (editingLevel) => set({ editingLevel }),
   libraryTarget: null,

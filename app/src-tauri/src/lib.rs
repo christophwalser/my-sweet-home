@@ -32,6 +32,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        // Links (`target="_blank"`) open in the browser of the system, see the capabilities
+        .plugin(tauri_plugin_opener::init())
         // Size, position and maximized state of the windows are remembered
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(host)

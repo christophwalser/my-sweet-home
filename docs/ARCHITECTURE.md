@@ -1901,6 +1901,17 @@ again from 180 cm up), and exact floors under doors. Design:
   stone threshold, opens the file with `SweetHome3D.jar`, saves it again with Sweet Home 3D
   (`tools/compat/ResaveHome.java`) and checks that the threshold texture image is still there.
 
+### 4.64 Notes on furniture (2026-12-25)
+
+- Free text in the piece property `mySweetHome.notes`, set with `furniture_update notes` ("" removes
+  it) and returned by `home_describe`. Sweet Home 3D keeps the property. `furniture_replace` takes the
+  notes over to the new piece; stairs, roofs and floor openings have none.
+- `panels/NotesField.tsx` edits them, `notes.ts` finds the web addresses. In the desktop app
+  `tauri-plugin-opener` opens the links in the browser of the system; its capability allows only `http`
+  and `https`.
+- `plan2d/noteMark.ts` draws the mark. Only the plan of the editor asks `drawPlan` for it; prints and
+  exports are drawn by `msh-export`.
+
 ## 5. Feature scope (parity with SH3D 7.x)
 
 Required (implemented in phases):

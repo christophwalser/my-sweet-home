@@ -13,6 +13,10 @@
     "core:window:allow-set-focus",
     "core:window:allow-unminimize",
     "dialog:allow-open",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+    }
   ]
 }
