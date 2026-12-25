@@ -21,6 +21,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
+/// Names Claude in the updates the browsers get, as the ID of a browser names that one.
+const BY_CLAUDE: &str = "mcp";
+
 /// Messages that may wait for a browser before it is disconnected.
 const WAITING: usize = 256;
 
@@ -211,6 +214,10 @@ impl Hub {
         &self.folders
     }
 
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
     pub fn build(&self) -> &str {
         &self.build
     }
@@ -361,8 +368,60 @@ impl Hub {
     }
 
     /// Runs a command of a browser and returns the result as JSON.
-    fn execute(&self, client: &str, command: &str, mut params: Value) -> Result<String, String> {
-        let (mut home, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
+    fn execute(&self, client: &str, command: &str, params: Value) -> Result<String, String> {
+        let (home, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
+        let params = self.checked(role, command, params)?;
+        let result = self.run(&home, client, command, params.clone());
+        if !result.as_ref().is_err_and(|e| e == NOT_OPEN) {
+            return result;
+        }
+        // The home is being renamed: it has its new name when that is finished
+        drop(self.lock());
+        let home = self.browsers.find(client).ok_or(NOT_OPEN)?.0;
+        self.run(&home, client, command, params)
+    }
+
+    /// Runs a command of Claude on a home, opened if needed. The browsers that have it open see
+    /// the change at once.
+    pub fn execute_for_claude(
+        &self,
+        home: Option<&str>,
+        command: &str,
+        params: Value,
+    ) -> Result<Value, String> {
+        let params = self.checked(Access::Editor, command, params)?;
+        let needs_home = msh_host::lane(command) == Lane::Home;
+        let home = match home {
+            Some(home) => home,
+            None if needs_home => return Err("'home' is missing (see home_list)".into()),
+            None => "",
+        };
+        if needs_home {
+            let opened = self.ensure_open(&mut self.lock(), home);
+            opened.map_err(|e| match e {
+                Error::Missing => format!("{e} (see home_list)"),
+                e => e.to_string(),
+            })?;
+        }
+        let result = self.run(home, BY_CLAUDE, command, params);
+        if needs_home {
+            // A home without a browser: a file saved just now is no change by hand
+            let mut open = self.lock();
+            if let Some(idle) = open.get_mut(home) {
+                *idle = None;
+            }
+            self.settle(&mut open);
+        }
+        let result = result.map_err(|e| match e.as_str() {
+            NOT_OPEN => "the home was renamed or deleted meanwhile (see home_list)".into(),
+            _ => e,
+        })?;
+        serde_json::from_str(&result).map_err(|e| e.to_string())
+    }
+
+    /// Checks whether somebody may run a command with these parameters, and turns the files and
+    /// libraries they name into paths.
+    fn checked(&self, role: Access, command: &str, mut params: Value) -> Result<Value, String> {
         let may = match access::of(command) {
             Some(Access::Viewer) => true,
             Some(Access::Editor) => role == Access::Editor,
@@ -391,18 +450,11 @@ impl Hub {
                 _ => return Err(format!("'{name}' cannot be used here")),
             };
         }
-        let run = |home: &str, params| {
-            self.host
-                .execute_as(&key(home), Some(client), command, params)
-        };
-        let mut result = run(&home, params.clone());
-        if result.as_ref().is_err_and(|e| e == NOT_OPEN) {
-            // The home is being renamed: it has its new name when that is finished
-            drop(self.lock());
-            home = self.browsers.find(client).ok_or(NOT_OPEN)?.0;
-            result = run(&home, params);
-        }
-        match result {
+        Ok(params)
+    }
+
+    fn run(&self, home: &str, by: &str, command: &str, params: Value) -> Result<String, String> {
+        match self.host.execute_as(&key(home), Some(by), command, params) {
             Ok(value) => Ok(self.without_folder(&value.to_string())),
             Err(e) => Err(self.without_folder(&e)),
         }
