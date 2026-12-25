@@ -152,12 +152,16 @@ export default function TextureField({ label, current, mixed, onCommit, target }
   );
 
   const chooseImage = async () => {
-    const chosen = await platform.openFile({
-      filters: [{ name: t("Images and material packages"), extensions: TEXTURE_EXTENSIONS }],
-    });
-    if (!chosen) return;
-    setError(null);
-    setPending({ path: chosen, name: fileStem(chosen), width: "100", height: "100" });
+    try {
+      const chosen = await platform.openFile({
+        filters: [{ name: t("Images and material packages"), extensions: TEXTURE_EXTENSIONS }],
+      });
+      if (!chosen) return;
+      setError(null);
+      setPending({ path: chosen, name: fileStem(chosen), width: "100", height: "100" });
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const importTexture = async () => {
@@ -242,7 +246,7 @@ export default function TextureField({ label, current, mixed, onCommit, target }
             <button type="button" onClick={() => pick("")} disabled={!current && !mixed}>
               {t("None")}
             </button>
-            {platform.can.files && (
+            {platform.can.imports && (
               <button
                 type="button"
                 onClick={() => void chooseImage()}

@@ -5,7 +5,7 @@ use crate::{CATALOG_CHANGED_EVENT, HOME_CHANGED_EVENT, Host, VIEW3D_PREFIX, home
 use msh_core::Document;
 use serde::Serialize;
 use serde_json::Value;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Commands after which the windows have to read the catalog again.
 const CHANGES_LIBRARIES: [&str; 18] = [
@@ -28,6 +28,32 @@ const CHANGES_LIBRARIES: [&str; 18] = [
     "library_undo",
     "library_redo",
 ];
+
+fn changes_libraries(command: &str) -> bool {
+    CHANGES_LIBRARIES.contains(&command)
+}
+
+/// What a command works with. On a server, commands of different lanes do not wait for each other:
+/// asking the internet or copying large files must not hold up the open homes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    /// Uses the home
+    Home,
+    /// Reads or changes only libraries
+    Libraries,
+    /// Only asks the internet
+    Internet,
+}
+
+pub fn lane(command: &str) -> Lane {
+    match command {
+        "online_search" | "online_download" | "location_search" => Lane::Internet,
+        "library_add_from_home" => Lane::Home,
+        "furniture_import" | "texture_import" | "catalog_set_category" => Lane::Libraries,
+        c if c.starts_with("library_") => Lane::Libraries,
+        _ => Lane::Home,
+    }
+}
 
 /// Answer to a command for a home nobody opened.
 pub const NOT_OPEN: &str = "the home is not open";
@@ -112,6 +138,11 @@ impl Host {
             .registry
             .get(name)
             .ok_or_else(|| format!("unknown command '{name}'"))?;
+        if self.shared && lane(name) != Lane::Home {
+            return self.run_beside(name, params);
+        }
+        // `library_add_from_home` changes a library too
+        let _changing = (self.shared && changes_libraries(name)).then(|| self.changing_libraries());
         let mut obsolete_recovery = None;
         let run_us;
         let view_started;
@@ -194,10 +225,34 @@ impl Host {
         if let Some(key) = obsolete_recovery {
             self.remove_copy(&key);
         }
-        if CHANGES_LIBRARIES.contains(&name) {
+        self.catalog_changed_by(name);
+        Ok(result)
+    }
+
+    /// Runs a command that does not use the home, while others work on the homes. Changes of
+    /// libraries still come one after another.
+    fn run_beside(&self, name: &str, params: Value) -> Result<Value, String> {
+        let result = {
+            let _changing = changes_libraries(name).then(|| self.changing_libraries());
+            self.registry
+                .execute(&mut Document::default(), name, params)
+                .map_err(|e| e.to_string())?
+        };
+        self.catalog_changed_by(name);
+        Ok(result)
+    }
+
+    /// Library commands of a shared host wait while this is held.
+    pub fn changing_libraries(&self) -> MutexGuard<'_, ()> {
+        self.changing_libraries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn catalog_changed_by(&self, command: &str) {
+        if changes_libraries(command) {
             self.reload_libraries();
             let _ = self.windows.send_all(CATALOG_CHANGED_EVENT, "null".into());
         }
-        Ok(result)
     }
 }

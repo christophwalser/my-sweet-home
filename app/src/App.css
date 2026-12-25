@@ -969,6 +969,20 @@ input[type="radio"]:focus-visible,
   white-space: nowrap;
 }
 
+.upload-hint {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  z-index: 80;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  transform: translateX(-50%);
+}
+
 .server-status.lost {
   background: var(--danger);
   color: #ffffff;

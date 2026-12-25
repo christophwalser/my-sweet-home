@@ -22,7 +22,7 @@ mod shared;
 
 pub use catalog::{CatalogDto, CatalogItemDto, LibraryDto, StagedModel};
 pub use document::{ActiveDoc, HomePatch, HomeUpdate, HomeView};
-pub use execute::{NOT_OPEN, perf_on, take_perf};
+pub use execute::{Lane, NOT_OPEN, lane, perf_on, take_perf};
 pub use recovery::RecoveryInfo;
 pub use resources::{LibraryStore, Resource};
 
@@ -96,6 +96,8 @@ pub struct Host {
     sending: Mutex<()>,
     /// Held while recovery copies are written or removed (see `recovery`)
     copying: Mutex<()>,
+    /// Held while a command changes a library of a shared host. Taken before the documents.
+    changing_libraries: Mutex<()>,
 }
 
 impl Host {
@@ -127,6 +129,7 @@ impl Host {
             shared,
             sending: Mutex::new(()),
             copying: Mutex::new(()),
+            changing_libraries: Mutex::new(()),
         })
     }
 

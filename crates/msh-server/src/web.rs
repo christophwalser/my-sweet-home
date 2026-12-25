@@ -18,8 +18,9 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Router, ServiceExt};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{SinkExt, StreamExt, TryStreamExt};
 use msh_core::access::Access;
+use msh_host::Lane;
 use msh_host::Resource;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
@@ -38,7 +39,9 @@ const FOR_EVER: HeaderValue = HeaderValue::from_static("public, max-age=31536000
 const CHECK_AGAIN: HeaderValue = HeaderValue::from_static("no-cache");
 const NEVER: HeaderValue = HeaderValue::from_static("no-store");
 /// Commands of a browser that wait for the one that runs.
-const WAITING_COMMANDS: usize = 8;
+const WAITING_COMMANDS: usize = 64;
+/// Searches and downloads of one browser at the same time.
+const AT_ONCE_ONLINE: usize = 4;
 /// Photos for the plan are sent as part of a command.
 const MAX_MESSAGE: usize = 96 * 1024 * 1024;
 /// Pictures made smaller at the same time.
@@ -84,6 +87,8 @@ pub fn router(hub: Arc<Hub>, config: Config) -> Router {
         .route("/api/homes/{name}/discard", post(discard))
         .route("/api/homes/{name}/save-as", post(save_as))
         .route("/api/catalog", get(catalog))
+        .route("/api/stage", post(stage))
+        .route("/api/uploads/{name}", put(upload_file))
         .route("/res/{kind}/{key}/{*entry}", get(resource))
         .route("/small/{kind}/{key}/{*entry}", get(small_resource))
         .merge(page)
@@ -195,6 +200,8 @@ impl Error {
             Self::Missing => "missing",
             Self::Exists => "exists",
             Self::Unreadable(_) => "unreadable",
+            Self::Gone => "gone",
+            Self::Model(_) => "model",
             Self::Io(_) => "io",
         }
     }
@@ -204,9 +211,9 @@ impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let status = match self {
             Self::Name => StatusCode::BAD_REQUEST,
-            Self::Missing => StatusCode::NOT_FOUND,
+            Self::Missing | Self::Gone => StatusCode::NOT_FOUND,
             Self::Exists => StatusCode::CONFLICT,
-            Self::Unreadable(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Unreadable(_) | Self::Model(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let body = json!({ "error": self.to_string(), "code": self.code() });
@@ -347,6 +354,44 @@ async fn upload(
     Ok(name_of(&name))
 }
 
+#[derive(Deserialize)]
+struct FileUpload {
+    /// Folder of a file uploaded before
+    with: Option<String>,
+}
+
+/// A file for an import. The answer is the path the commands take.
+async fn upload_file(
+    State(app): State<App>,
+    UrlPath(name): UrlPath<String>,
+    Query(FileUpload { with }): Query<FileUpload>,
+    body: Body,
+) -> Result<Response, Error> {
+    let place = move |hub: &Hub| hub.folders().new_file_upload(&name, with.as_deref());
+    let (file, shown) = work(&app, place).await?;
+    if let Err(e) = receive(&file, body).await {
+        let _ = tokio::fs::remove_file(&file).await;
+        return Err(e.into());
+    }
+    Ok((
+        StatusCode::CREATED,
+        json_text(json!({ "path": shown }).to_string()),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct Stage {
+    path: String,
+}
+
+async fn stage(
+    State(app): State<App>,
+    Json(Stage { path }): Json<Stage>,
+) -> Result<Response, Error> {
+    work(&app, move |hub| hub.stage(&path)).await.map(json_text)
+}
+
 async fn receive(file: &std::path::Path, body: Body) -> std::io::Result<()> {
     let mut file = tokio::io::BufWriter::new(tokio::fs::File::create(file).await?);
     let mut parts = body.into_data_stream();
@@ -400,7 +445,7 @@ async fn catalog(
         .map(json_text)
 }
 
-/// `/res/doc/…` and `/res/lib/…`, see `msh_host::Host::resource`.
+/// `/res/doc/…`, `/res/lib/…` and `/res/stage/…`, see `msh_host::Host::resource`.
 async fn resource(State(app): State<App>, uri: Uri) -> Response {
     resource_answer(find_resource(&app, "/res", uri).await)
 }
@@ -448,7 +493,8 @@ async fn in_turn<T: Send + 'static>(
 async fn find_resource(app: &App, prefix: &'static str, uri: Uri) -> Option<Resource> {
     let found = work(app, move |hub| {
         let path = uri.path().strip_prefix(prefix).unwrap_or_default();
-        let public = path.starts_with("/doc/") || path.starts_with("/lib/");
+        let kinds = ["/doc/", "/lib/", "/stage/"];
+        let public = kinds.iter().any(|k| path.starts_with(k));
         Ok(public.then(|| hub.resource(path)).flatten())
     });
     found.await.ok().flatten()
@@ -529,32 +575,45 @@ async fn talk(app: App, enter: Enter, mut socket: WebSocket) {
     let heard = Mutex::new(Instant::now());
     let hear = || heard.lock().unwrap_or_else(PoisonError::into_inner);
     let (mut sender, mut receiver) = socket.split();
-    let (commands, mut waiting) = tokio::sync::mpsc::channel::<Utf8Bytes>(WAITING_COMMANDS);
     let failed = tokio::sync::Notify::new();
-    // Commands run one after another, beside the reading: a ping does not wait for a slow one
-    let run = async {
-        while let Some(text) = waiting.recv().await {
+    // Commands run beside the reading: a ping does not wait for a slow one. Those for the home run
+    // one after another, those for the libraries too, and neither waits for the other
+    let run = async |waiting: tokio::sync::mpsc::Receiver<Utf8Bytes>, at_once: usize| {
+        let waiting = futures_util::stream::unfold(waiting, async |mut waiting| {
+            waiting.recv().await.map(|text| (Ok(text), waiting))
+        });
+        let answered = waiting.try_for_each_concurrent(at_once, |text| {
             let client = client.clone();
-            let answered = work(&app, move |hub| {
+            work(&app, move |hub| {
                 hub.answer(&client, &text);
                 Ok(())
-            });
-            if answered.await.is_err() {
-                // The page must not wait for the answer: it hears that the connection ended
-                failed.notify_one();
-                return;
-            }
+            })
+        });
+        if answered.await.is_err() {
+            // The page must not wait for the answer: it hears that the connection ended
+            failed.notify_one();
         }
     };
-    // Owns `commands`: when it is over, `run` ends after the commands that are waiting. What was
-    // sent before the page was closed still runs
+    let (for_home, home) = tokio::sync::mpsc::channel(WAITING_COMMANDS);
+    let (for_libraries, libraries) = tokio::sync::mpsc::channel(WAITING_COMMANDS);
+    let (for_internet, internet) = tokio::sync::mpsc::channel(WAITING_COMMANDS);
+    // Owns the queues: when it is over, the others end after the commands that are waiting. What
+    // was sent before the page was closed still runs
     let (hub, me, heard_now) = (&app.hub, &client, &hear);
     let read = async move {
         while let Some(Ok(message)) = receiver.next().await {
             *heard_now() = Instant::now();
             match message {
                 Message::Text(text) => {
-                    if !hub.answer_ping(me, &text) && commands.send(text).await.is_err() {
+                    if hub.answer_ping(me, &text) {
+                        continue;
+                    }
+                    let queue = match hub.lane(&text) {
+                        Lane::Home => &for_home,
+                        Lane::Libraries => &for_libraries,
+                        Lane::Internet => &for_internet,
+                    };
+                    if queue.send(text).await.is_err() {
                         return;
                     }
                 }
@@ -593,7 +652,16 @@ async fn talk(app: App, enter: Enter, mut socket: WebSocket) {
             () = failed.notified() => {}
         }
     };
-    tokio::join!(talk, run);
+    let changes = async { tokio::join!(talk, run(home, 1), run(libraries, 1)) };
+    // Nobody needs the answers of the internet once the page is closed
+    let online = async {
+        run(internet, AT_ONCE_ONLINE).await;
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        _ = changes => {}
+        () = online => {}
+    }
     let _ = work(&app, move |hub| {
         hub.leave(&client);
         Ok(())
@@ -922,6 +990,66 @@ mod tests {
         assert_eq!(data.walls("homes/Haus.sh3d"), 0);
     }
 
+    async fn upload_part(app: &Router, name: &str, with: &str, body: Vec<u8>) -> Response {
+        let uri = format!("/api/uploads/{}{with}", encoded(name));
+        let request = request(Method::PUT, &uri).header("origin", "https://homes.test");
+        call(app, request, body).await
+    }
+
+    #[tokio::test]
+    async fn files_of_one_model_lie_side_by_side() {
+        let (_data, _hub, app) = server();
+        let obj = "mtllib Stuhl ä.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 1\nusemtl a\nf 1 2 3\n";
+        let r = upload_part(&app, "Stuhl.obj", "", obj.into()).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let path = json(r).await["path"].as_str().unwrap().to_owned();
+        let with = format!("?with={}", path.split('/').nth(1).unwrap());
+        let mtl = b"newmtl a\nKd 1 0 0\n".to_vec();
+        let r = upload_part(&app, "Stuhl ä.mtl", &with, mtl).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let r = change(&app, Method::POST, "/api/stage", json!({ "path": path })).await;
+        let staged = json(r).await;
+        assert_eq!(staged["files"].as_array().unwrap().len(), 2);
+        let r = get(
+            &app,
+            &format!(
+                "/res/stage/{}/{}",
+                staged["id"],
+                staged["main"].as_str().unwrap()
+            ),
+        )
+        .await;
+        // The numbers start again with the server
+        assert_eq!(header(&r, "cache-control"), "no-cache");
+        assert_eq!(r.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn uploads_stay_in_their_folder() {
+        let (data, _hub, app) = server();
+        for name in ["../x.obj", "..", "a/b.obj", "a\\b.obj"] {
+            let r = upload_part(&app, name, "", vec![1]).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{name}");
+        }
+        for with in [
+            "?with=..",
+            "?with=",
+            "?with=0123456789abcdef0123456789abcdef",
+        ] {
+            let r = upload_part(&app, "x.obj", with, vec![1]).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{with}");
+        }
+        let r = change(
+            &app,
+            Method::POST,
+            "/api/stage",
+            json!({ "path": "homes/Haus.sh3d" }),
+        )
+        .await;
+        assert_eq!(json(r).await["code"], "gone");
+        assert_eq!(std::fs::read_dir(data.0.join("tmp")).unwrap().count(), 0);
+    }
+
     #[tokio::test]
     async fn large_answers_are_compressed() {
         let (_data, _hub, app) = server();
@@ -1115,6 +1243,44 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert_eq!(walls(&hub, "Haus"), 20);
+    }
+
+    #[tokio::test]
+    async fn the_home_does_not_wait_for_the_libraries() {
+        let (data, hub, _) = server();
+        let (address, _stop, _) = start(hub.clone(), config(&data)).await;
+        let mut s = open(&address, "Haus").await;
+        receive(&mut s).await;
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let (working, works) = std::sync::mpsc::channel();
+        let held = hub.clone();
+        let libraries = std::thread::spawn(move || {
+            held.instead_of_library_changes(|| {
+                working.send(()).unwrap();
+                let _ = wait.recv();
+            });
+        });
+        works.recv().unwrap();
+        // More than may wait in one queue
+        for i in 0..20 {
+            execute(
+                &mut s,
+                i,
+                "texture_import",
+                json!({ "path": "tmp/x/x.png" }),
+            )
+            .await;
+        }
+        let (file, shown) = hub.folders().new_file_upload("x.png", None).unwrap();
+        std::fs::write(file, "no picture").unwrap();
+        for i in 20..30 {
+            execute(&mut s, i, "texture_import", json!({ "path": shown })).await;
+        }
+        execute(&mut s, 50, "wall_add", wall()).await;
+        while receive(&mut s).await["id"] != 50 {}
+        go.send(()).unwrap();
+        libraries.join().unwrap();
+        while receive(&mut s).await["id"] != 29 {}
     }
 
     #[tokio::test]

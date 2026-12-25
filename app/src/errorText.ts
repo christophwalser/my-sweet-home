@@ -31,6 +31,11 @@ const RULES: Rule[] = [
     /^(no home file|the file cannot be read as a home): (.*)$/,
     (m) => t("The file is no home that can be opened ({reason}).", { reason: m[2] }),
   ],
+  [
+    /^the file dialog needs a click$/,
+    () => t("The browser did not show the file dialog. Choose the import again."),
+  ],
+  [/^the uploaded file is gone$/, () => t("The file is no longer on the server. Choose it again.")],
   [/^'.*' (is not available|cannot be used) here$/, () => t("This is not possible here.")],
   [/^nothing to undo$/, () => t("There is nothing to undo.")],
   [/^nothing to redo$/, () => t("There is nothing to redo.")],

@@ -51,6 +51,18 @@ export type CatalogData = {
   errors: string[];
 };
 
+/** A model collected for the preview of its import. */
+export type StagedModel = {
+  id: number;
+  main: string;
+  sizeCm: [number, number, number] | null;
+  /** Center of the model's box in cm from the zero point of its file (with `sizeCm`) */
+  centerCm: [number, number, number] | null;
+  /** Centimeters per unit of the file that the size and the center assume */
+  unitCm: number;
+  files: string[];
+};
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   startupFile: () => invoke<string | null>("startup_file"),
@@ -71,8 +83,8 @@ export const api = {
     invoke<unknown>("execute", { command, params }),
   /** Writes a PNG data URL to a file. */
   saveImage: (path: string, dataUrl: string) => invoke<void>("save_image", { path, dataUrl }),
-  /** Reads a file chosen by the user as raw bytes. */
   fileExists: (path: string) => invoke<boolean>("file_exists", { path }),
+  /** Reads a file chosen by the user as raw bytes. */
   readFile: async (path: string) =>
     new Uint8Array(await invoke<ArrayBuffer>("read_file", { path })),
   /** Writes binary data (e.g. a video) to a file. */
@@ -96,17 +108,7 @@ export const api = {
     invoke<void>("capture_result", { requestId, data, error }),
   catalogLoad: (lang: string) => invoke<CatalogData>("catalog_load", { lang }),
   /** Collects a 3D model for the import preview (served under stageResourceUrl). */
-  modelStage: (path: string) =>
-    invoke<{
-      id: number;
-      main: string;
-      sizeCm: [number, number, number] | null;
-      /** Center of the model's box in cm from the zero point of its file (with `sizeCm`) */
-      centerCm: [number, number, number] | null;
-      /** Centimeters per unit of the file that the size and the center assume */
-      unitCm: number;
-      files: string[];
-    }>("model_stage", { path }),
+  modelStage: (path: string) => invoke<StagedModel>("model_stage", { path }),
 };
 
 /** Event sent by the backend whenever the open home changed (from the UI, CLI or MCP). */

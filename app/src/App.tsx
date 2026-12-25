@@ -46,7 +46,7 @@ import TransformDialog from "./ui/TransformDialog";
 import { initTheme, useUi } from "./ui/uiStore";
 import { formatPrecise } from "./units";
 import View3D from "./view3d/View3D";
-import { ServerHint } from "./web/ServerStatus";
+import { ServerHint, UploadHint } from "./web/ServerStatus";
 import "./App.css";
 import { errorText } from "./errorText";
 import { followLanguage, formatDateTime, t } from "./i18n";
@@ -377,6 +377,7 @@ export default function App() {
       {dialog === "duplicateLevel" && <LevelDuplicateDialog onClose={closeDialog} />}
       {dialog === "help" && <HelpDialog onClose={closeDialog} />}
       <AskDialog />
+      <UploadHint />
       {paletteOpen && <CommandPalette />}
 
       {(error || notice) && (

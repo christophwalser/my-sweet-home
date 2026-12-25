@@ -62,6 +62,9 @@ pct exec <ID> -- chown -R msh:msh /srv/msh/data/libraries /srv/msh/data/catalog
 pct exec <ID> -- systemctl restart msh-server
 ```
 
+Later ones can be added in the browser (**Import…** in the catalog). The online catalogs need
+access to the internet from the container.
+
 The libraries stay in the own network: many of their licenses do not allow passing them on.
 
 ## 5. Updates with one command (optional)
@@ -118,7 +121,8 @@ other internal names.
 | `/srv/msh/data/homes` | The homes, one `.sh3d` file each |
 | `/srv/msh/data/backup` | The previous file of a replaced or deleted home (one each) |
 | `/srv/msh/data/recovery` | Unsaved changes |
-| `/srv/msh/data/libraries` | Libraries in `furniture` (`.sh3f`) and `textures` (`.sh3t`); restart the service after a change |
+| `/srv/msh/data/libraries` | Libraries in `furniture` (`.sh3f`) and `textures` (`.sh3t`); add them in the browser, or copy them here and restart the service |
+| `/srv/msh/data/tmp` | Files for imports, deleted after a day, and what undo in the libraries needs |
 | `/srv/msh/data/catalog` | `Furniture.jar` and `Textures.jar` of Sweet Home 3D |
 | `/srv/msh/app`, `app.old` | The installed version and the one before |
 | `/etc/msh-server.env` | Address, proxy and port |

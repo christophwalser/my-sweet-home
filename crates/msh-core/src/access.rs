@@ -20,13 +20,14 @@ pub fn of(command: &str) -> Option<Access> {
     Some(match command {
         // Replace the home the browsers have open; the server opens and creates homes itself
         "home_new" | "home_open" => Access::Desktop,
-        // Read and write files of the machine
-        "furniture_import"
-        | "texture_import"
-        | "export_plan"
-        | "export_document"
-        | "export_furniture_csv" => Access::Desktop,
-        // Libraries are named by their path
+        // Write files of the machine
+        "export_plan" | "export_document" | "export_furniture_csv" => Access::Desktop,
+
+        // Files come from the browser first; the server knows them and the libraries by names of
+        // its own. The catalog servers of the user stay on the desktop, see `refused`
+        "furniture_import" | "texture_import" | "online_search" | "online_download" => {
+            Access::Editor
+        }
         "library_list"
         | "library_import"
         | "library_set_visible"
@@ -46,9 +47,7 @@ pub fn of(command: &str) -> Option<Access> {
         | "library_add_from_home"
         | "library_undo"
         | "library_redo"
-        | "library_history" => Access::Desktop,
-        // Online catalogs may be local files
-        "online_search" | "online_download" => Access::Desktop,
+        | "library_history" => Access::Editor,
 
         // Only read the home
         "home_describe"
@@ -140,4 +139,13 @@ pub fn of(command: &str) -> Option<Access> {
         | "camera_path_clear" => Access::Editor,
         _ => return None,
     })
+}
+
+/// Whether a command that may be run over the network must not run with these parameters: a feed
+/// is any address or file its user names, and the server would read it for them. Only the known
+/// sources pass, because a parameter can be written in several ways.
+pub fn refused(command: &str, params: &serde_json::Value) -> bool {
+    const FREE_SOURCES: [&str; 3] = ["sh3d", "ambientcg", "polyhaven"];
+    let source = params["source"].as_str();
+    command.starts_with("online_") && !source.is_some_and(|s| FREE_SOURCES.contains(&s))
 }

@@ -11,11 +11,12 @@
 use crate::folders::{Conflict, Error, Folders, HomeFile};
 use msh_core::Registry;
 use msh_core::access::{self, Access};
-use msh_host::{HOME_CHANGED_EVENT, Host, NOT_OPEN, Windows};
+use msh_host::{CATALOG_CHANGED_EVENT, HOME_CHANGED_EVENT, Host, Lane, NOT_OPEN, Windows};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
@@ -41,11 +42,15 @@ struct Entry {
 }
 
 #[derive(Default)]
-struct Browsers(Mutex<HashMap<String, Entry>>);
+struct Browsers {
+    entries: Mutex<HashMap<String, Entry>>,
+    /// Counts the changes of the libraries
+    catalog: AtomicU64,
+}
 
 impl Browsers {
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Queues a message for the browsers `to` chooses.
@@ -108,6 +113,9 @@ impl Windows for Fan {
     }
 
     fn send_all(&self, event: &str, json: String) -> Result<(), String> {
+        if event == CATALOG_CHANGED_EVENT {
+            self.0.catalog.fetch_add(1, Ordering::SeqCst);
+        }
         self.0.send(&event_text(event, &json), |_, _| true);
         Ok(())
     }
@@ -265,8 +273,11 @@ impl Hub {
         self.ensure_open(&mut open, name)?;
         let id = uuid::Uuid::new_v4().simple().to_string();
         let state = || {
-            let state = self.host.state(&key(name));
-            state.ok_or_else(|| Error::Io(NOT_OPEN.into()))
+            let (id, seq) = self
+                .host
+                .state(&key(name))
+                .ok_or_else(|| Error::Io(NOT_OPEN.into()))?;
+            Ok::<_, Error>((id, seq, self.browsers.catalog.load(Ordering::SeqCst)))
         };
         loop {
             let before = state()?;
@@ -275,6 +286,7 @@ impl Hub {
                 "client": id, "server": self.server, "build": self.build,
                 "version": msh_core::app_info().version,
                 "home": name, "id": before.0, "seq": before.1,
+                "catalog": before.2,
             }});
             let _ = queue.try_send(hello.to_string().into());
             let entry = Entry {
@@ -314,6 +326,22 @@ impl Hub {
         true
     }
 
+    /// Which of the commands of a browser the one in this message must wait for.
+    pub fn lane(&self, text: &str) -> Lane {
+        #[derive(Deserialize)]
+        struct Name {
+            command: String,
+        }
+        #[derive(Deserialize)]
+        struct Named {
+            execute: Name,
+        }
+        match serde_json::from_str::<Named>(text) {
+            Ok(Named { execute }) => msh_host::lane(&execute.command),
+            Err(_) => Lane::Home,
+        }
+    }
+
     /// Runs a message of a browser. The answer waits in its queue behind the changes the
     /// message led to.
     pub fn answer(&self, client: &str, text: &str) {
@@ -333,18 +361,35 @@ impl Hub {
     }
 
     /// Runs a command of a browser and returns the result as JSON.
-    fn execute(&self, client: &str, command: &str, params: Value) -> Result<String, String> {
+    fn execute(&self, client: &str, command: &str, mut params: Value) -> Result<String, String> {
         let (mut home, role) = self.browsers.find(client).ok_or(NOT_OPEN)?;
         let may = match access::of(command) {
             Some(Access::Viewer) => true,
             Some(Access::Editor) => role == Access::Editor,
             _ => false,
         };
+        // A list would be read as the parameters in their order, past all checks by name
+        if !(params.is_object() || params.is_null()) {
+            return Err("the parameters need names".into());
+        }
+        let may = may && !access::refused(command, &params);
         let spec = self.registry.get(command).filter(|_| may);
         let spec = spec.ok_or_else(|| format!("'{command}' is not available here"))?;
-        // Files of the server are not for browsers
-        if let Some(p) = spec.path_params().iter().find(|p| !params[**p].is_null()) {
-            return Err(format!("'{p}' cannot be used here"));
+        for (name, kind) in spec.path_params() {
+            let Some(param) = params.get_mut(name).filter(|p| !p.is_null()) else {
+                continue;
+            };
+            let shown = param.as_str().unwrap_or_default();
+            *param = match kind {
+                "library" => json!(self.library(shown)?),
+                "input" => json!(
+                    self.folders
+                        .file_to_import(shown)
+                        .map_err(|e| e.to_string())?
+                ),
+                // Files of the server are not for browsers
+                _ => return Err(format!("'{name}' cannot be used here")),
+            };
         }
         let run = |home: &str, params| {
             self.host
@@ -361,6 +406,32 @@ impl Hub {
             Ok(value) => Ok(self.without_folder(&value.to_string())),
             Err(e) => Err(self.without_folder(&e)),
         }
+    }
+
+    /// How browsers call a library: by its path in the data folder, or by its file name.
+    fn library_name(&self, path: &Path) -> String {
+        if path.starts_with(self.folders.root()) {
+            self.without_folder(&path.to_string_lossy())
+        } else {
+            let name = path.file_name().unwrap_or_default();
+            name.to_string_lossy().into_owned()
+        }
+    }
+
+    /// The library a browser names.
+    fn library(&self, shown: &str) -> Result<PathBuf, String> {
+        msh_catalog::find_all_libraries(&[])
+            .into_iter()
+            .find(|p| self.library_name(p) == shown)
+            .ok_or_else(|| "unknown library (see library_list)".into())
+    }
+
+    /// Collects a model to import for its preview; the result as JSON.
+    pub fn stage(&self, shown: &str) -> Result<String, Error> {
+        let path = self.folders.file_to_import(shown)?;
+        let model = self.host.stage(&path);
+        let model = model.map_err(|e| Error::Model(self.without_folder(&e)))?;
+        serde_json::to_string(&model).map_err(|e| self.failed(e))
     }
 
     /// A whole home as JSON, opened if needed.
@@ -594,9 +665,7 @@ impl Hub {
     pub fn catalog(&self, lang: &str) -> Result<String, Error> {
         let mut catalog = self.host.catalog(lang);
         for library in &mut catalog.libraries {
-            if !library.path.starts_with(self.folders.root()) {
-                library.path = library.path.file_name().unwrap_or_default().into();
-            }
+            library.path = self.library_name(&library.path).into();
         }
         serde_json::to_string(&catalog)
             .map(|json| self.without_folder(&json))
@@ -639,6 +708,13 @@ impl Hub {
         let _ = self
             .host
             .move_doc("", "", std::path::Path::new(""), "", nothing);
+    }
+
+    /// Runs something while no command can change a library.
+    #[cfg(test)]
+    pub fn instead_of_library_changes(&self, f: impl FnOnce()) {
+        let _held = self.host.changing_libraries();
+        f();
     }
 
     /// Disconnects the browsers and keeps what is not saved.
@@ -765,7 +841,13 @@ mod tests {
     fn commands_of_the_desktop_are_refused() {
         let (_data, hub) = hub();
         let mut a = Tab::open(&hub, "Haus");
-        for c in ["home_open", "home_new", "library_list", "export_plan", "x"] {
+        for c in [
+            "home_open",
+            "home_new",
+            "export_document",
+            "export_plan",
+            "x",
+        ] {
             let got = a.run(c, json!({}));
             assert_eq!(got[0]["error"], format!("'{c}' is not available here"));
         }
@@ -776,12 +858,156 @@ mod tests {
         let (data, hub) = hub();
         let mut a = Tab::open(&hub, "Haus");
         let target = data.0.join("homes/other.sh3d");
-        for c in ["home_save", "background_image_set"] {
-            let got = a.run(c, json!({ "path": target }));
-            assert_eq!(got[0]["error"], "'path' cannot be used here");
-        }
+        let got = a.run("home_save", json!({ "path": target }));
+        assert_eq!(got[0]["error"], "'path' cannot be used here");
         assert!(!target.exists());
         a.ok("home_save", json!({ "path": null }));
+    }
+
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    /// Uploads the files into one folder; returns how browsers call the first one.
+    fn files(hub: &Hub, files: &[(&str, &[u8])]) -> String {
+        let mut first: Option<String> = None;
+        for (name, data) in files {
+            let with = first.as_deref().and_then(|f| f.split('/').nth(1));
+            let (path, shown) = hub.folders().new_file_upload(name, with).unwrap();
+            std::fs::write(path, data).unwrap();
+            first.get_or_insert(shown);
+        }
+        first.unwrap()
+    }
+
+    #[test]
+    fn an_import_reads_only_uploaded_files() {
+        let (data, hub) = hub();
+        let mut a = Tab::open(&hub, "Haus");
+        let up = files(&hub, &[("wood.png", b"no picture")]);
+        std::fs::write(data.0.join("tmp/loose.png"), "x").unwrap();
+        let folder = up.rsplit_once('/').unwrap().0;
+        let outside = data.0.join("homes/Haus.sh3d");
+        for path in [
+            outside.to_str().unwrap(),
+            "homes/Haus.sh3d",
+            "tmp/../homes/Haus.sh3d",
+            &format!("{folder}/../../homes/Haus.sh3d"),
+            "tmp/loose.png",
+            "tmp",
+            folder,
+            "",
+        ] {
+            for (command, param) in [
+                ("texture_import", "path"),
+                ("furniture_import", "model_path"),
+                ("library_import", "path"),
+                ("background_image_set", "path"),
+            ] {
+                let got = a.run(command, json!({ param: path }));
+                assert_eq!(got[0]["error"], "the uploaded file is gone", "{path}");
+            }
+            assert!(hub.stage(path).is_err(), "{path}");
+        }
+        // What the server downloaded itself is known by the path in its answer
+        let own = data.0.canonicalize().unwrap().join("tmp/msh-online/oak");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("oak.zip"), "x").unwrap();
+        let shown = hub.without_folder(&own.join("oak.zip").to_string_lossy());
+        assert!(shown.starts_with("tmp"), "{shown}");
+        hub.folders().file_to_import(&shown).unwrap();
+        // The file itself is found; it is no picture
+        let got = a.run("texture_import", json!({ "path": up }));
+        let error = got[0]["error"].as_str().unwrap();
+        assert!(!error.contains("gone"), "{error}");
+        let got = a.run("texture_import", json!({ "path": 7 }));
+        assert!(got[0]["error"].is_string());
+    }
+
+    #[test]
+    fn catalog_servers_of_the_user_are_not_asked() {
+        let (_data, hub) = hub();
+        let mut a = Tab::open(&hub, "Haus");
+        // The second one means the same to the reader of the parameters
+        for source in [json!("feed"), json!({ "feed": null }), json!(null)] {
+            let feed = json!({ "source": source, "kind": "furniture", "url": "x.json" });
+            let got = a.run("online_search", feed);
+            assert_eq!(got[0]["error"], "'online_search' is not available here");
+        }
+    }
+
+    /// A list is read as the parameters in their order, without their names.
+    #[test]
+    fn parameters_without_names_are_refused() {
+        let (data, hub) = hub();
+        let mut a = Tab::open(&hub, "Haus");
+        let target = data.0.join("other.sh3d");
+        for (command, params) in [
+            ("home_save", json!([target])),
+            ("background_image_set", json!([null, target, null, 100])),
+            ("online_search", json!(["feed", "furniture", "", target])),
+            ("home_describe", json!("x")),
+        ] {
+            let got = a.run(command, params);
+            assert_eq!(got[0]["error"], "the parameters need names", "{command}");
+        }
+        assert!(!target.exists());
+        a.ok("home_describe", json!(null));
+    }
+
+    #[test]
+    fn a_model_is_shown_with_its_files_before_the_import() {
+        let (_data, hub) = hub();
+        let obj = b"mtllib box.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 1\nusemtl a\nf 1 2 3\n";
+        let mtl = b"newmtl a\nKd 1 0 0\n";
+        let up = files(&hub, &[("box.obj", obj), ("box.mtl", mtl)]);
+        let staged: Value = serde_json::from_str(&hub.stage(&up).unwrap()).unwrap();
+        assert_eq!(staged["files"].as_array().unwrap().len(), 2);
+        let address = format!("/stage/{}/box.mtl", staged["id"]);
+        assert_eq!(hub.resource(&address).unwrap().data, mtl);
+        let e = hub.stage(&files(&hub, &[("box.txt", b"x")])).unwrap_err();
+        assert!(matches!(e, Error::Model(_)), "{e}");
+    }
+
+    /// Libraries belong to the process: this is the only test that changes them.
+    #[test]
+    fn libraries_are_known_by_their_place_in_the_data_folder() {
+        use base64::Engine;
+        let data = Data::of_the_process();
+        let hub = data.hub();
+        hub.create("Haus", 250.0).unwrap();
+        let mut a = Tab::open(&hub, "Haus");
+        let mut b = Tab::open(&hub, "Haus");
+        let new = json!({ "kind": "textures", "name": "Böden" });
+        let library = a.ok("library_create", new)["path"].clone();
+        let path = library.as_str().unwrap().replace('\\', "/");
+        assert!(path.starts_with("libraries/textures/"), "{path}");
+        assert_eq!(events(&b.receive(), "catalog-changed").len(), 1);
+        // A page that was away sees that it missed something
+        let later = Tab::open(&hub, "Haus").hello["catalog"].as_u64();
+        assert_eq!(later, a.hello["catalog"].as_u64().map(|n| n + 1));
+
+        let png = base64::engine::general_purpose::STANDARD.decode(PNG);
+        let up = files(&hub, &[("oak.png", &png.unwrap())]);
+        let oak = a.ok("texture_import", json!({ "path": up, "library": library }));
+        assert_eq!(oak["library"], library);
+        let catalog: Value = serde_json::from_str(&hub.catalog("en").unwrap()).unwrap();
+        let known = catalog["libraries"].as_array().unwrap();
+        let ours = known.iter().find(|l| l["path"] == library).unwrap();
+        assert_eq!(ours["editable"], true);
+        let items = catalog["items"].as_array().unwrap();
+        assert!(items.iter().any(|i| i["id"] == oak["catalog_id"]));
+
+        // The other browser may undo it: the libraries belong to all
+        assert_eq!(b.ok("library_undo", json!({}))["undone"], "import");
+        for wrong in ["libraries/textures/../x.sh3t", "x", "homes/Haus.sh3d"] {
+            let got = a.run("library_remove", json!({ "path": wrong }));
+            let error = &got.last().unwrap()["error"];
+            assert_eq!(error, "unknown library (see library_list)");
+        }
+        // Homes keep what they use, and the folders of the server stay unknown
+        let listed = a.ok("library_list", json!({})).to_string();
+        assert!(listed.contains("libraries"));
+        assert!(!listed.contains("msh-tests"), "{listed}");
+        a.ok("library_remove", json!({ "path": library }));
     }
 
     #[test]

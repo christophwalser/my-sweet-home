@@ -1,8 +1,9 @@
 // The browser: commands and changes go through the connection to the server, everything else
 // is a request or not possible here.
 
-import { homes } from "../web/homes";
+import { homes, stageModel } from "../web/homes";
 import { execute, onServerEvent, useSession } from "../web/session";
+import { chooseFiles, readFile, storeFiles } from "../web/uploads";
 import type { Platform } from "./types";
 
 type Args = Record<string, unknown>;
@@ -15,6 +16,8 @@ const CALLS: Record<string, (args: Args) => unknown> = {
     return home === null ? null : homes.load(home);
   },
   catalog_load: ({ lang }) => homes.catalog(String(lang)),
+  model_stage: ({ path }) => stageModel(String(path)),
+  read_file: ({ path }) => readFile(String(path)),
   app_info: async () => ({ name: "My Sweet Home", version: (await homes.health()).version }),
   // The server opens the home of the address and keeps copies of unsaved homes
   startup_file: () => null,
@@ -27,7 +30,7 @@ const missing = (what: string) => Promise.reject(`'${what}' is not available her
 
 export const web: Platform = {
   kind: "web",
-  can: { files: false, windows: false, zoom: false, server: true },
+  can: { files: false, imports: true, windows: false, zoom: false, server: true },
   windowLabel: "main",
   clientId: () => useSession.getState().client,
   invoke: async <T>(command: string, args: Args | Uint8Array = {}) => {
@@ -51,8 +54,8 @@ export const web: Platform = {
     throw new Error("'openWindow' is not available here");
   },
   findWindow: async () => null,
-  openFile: () => missing("openFile"),
-  openFiles: () => missing("openFiles"),
+  openFile: async (options) => (await chooseFiles(options, false))[0] ?? null,
+  openFiles: (options) => chooseFiles(options, true),
   saveFile: () => missing("saveFile"),
-  tempFile: () => missing("tempFile"),
+  storeFiles,
 };

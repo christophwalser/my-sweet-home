@@ -6,9 +6,10 @@
 //!
 //! Names come from browsers: every function checks them before it touches a file.
 
+use msh_catalog::library_edit::HISTORY_DIR;
 use msh_core::Document;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MAX_CHARS: usize = 100;
@@ -25,6 +26,10 @@ pub enum Error {
     Exists,
     /// The uploaded file is not a home
     Unreadable(String),
+    /// A file for an import is not there any more
+    Gone,
+    /// The file to import is no model
+    Model(String),
     Io(String),
 }
 
@@ -35,7 +40,8 @@ impl fmt::Display for Error {
             Self::Missing => f.write_str("there is no home of this name"),
             Self::Exists => f.write_str("a home of this name exists already"),
             Self::Unreadable(e) => write!(f, "the file cannot be read as a home: {e}"),
-            Self::Io(e) => f.write_str(e),
+            Self::Gone => f.write_str("the uploaded file is gone"),
+            Self::Model(e) | Self::Io(e) => f.write_str(e),
         }
     }
 }
@@ -65,9 +71,17 @@ pub struct HomeFile {
     pub modified_ms: u64,
 }
 
-/// Whether a home may have this name. The rules of Windows count as well, because homes are
-/// downloaded there.
+/// Whether a home may have this name.
 pub fn check_name(name: &str) -> Result<(), Error> {
+    if name.chars().count() > MAX_CHARS {
+        return Err(Error::Name);
+    }
+    check_file_name(name)
+}
+
+/// Whether a file may have this name. The rules of Windows count as well, because homes are
+/// downloaded there.
+pub fn check_file_name(name: &str) -> Result<(), Error> {
     const RESERVED: [&str; 4] = ["con", "prn", "aux", "nul"];
     let ends = |c: char| c == '.' || c.is_whitespace();
     let device = name.split('.').next().unwrap_or("").to_lowercase();
@@ -76,7 +90,6 @@ pub fn check_name(name: &str) -> Result<(), Error> {
         .or_else(|| device.strip_prefix("lpt"))
         .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit());
     let valid = !name.is_empty()
-        && name.chars().count() <= MAX_CHARS
         && name.len() <= MAX_BYTES
         && !name.starts_with(ends)
         && !name.ends_with(ends)
@@ -104,9 +117,10 @@ impl Folders {
             std::fs::create_dir_all(root.join(dir))?;
         }
         // Without links and relative parts, so it can be found in texts of errors
-        Ok(Self {
-            root: root.canonicalize()?,
-        })
+        let root = root.canonicalize()?;
+        // The steps that could be undone ended with the program before
+        let _ = std::fs::remove_dir_all(root.join("tmp").join(HISTORY_DIR));
+        Ok(Self { root })
     }
 
     pub fn root(&self) -> &Path {
@@ -243,12 +257,53 @@ impl Folders {
 
     /// A path in `tmp/` in a folder of its own.
     pub fn new_upload(&self) -> Result<PathBuf, Error> {
-        let dir = self
-            .root
-            .join("tmp")
-            .join(uuid::Uuid::new_v4().simple().to_string());
+        Ok(self.new_upload_folder()?.1.join("upload.sh3d"))
+    }
+
+    fn new_upload_folder(&self) -> Result<(String, PathBuf), Error> {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let dir = self.root.join("tmp").join(&id);
         std::fs::create_dir(&dir)?;
-        Ok(dir.join("upload.sh3d"))
+        Ok((id, dir))
+    }
+
+    /// Where a file for an import goes, and how browsers call it. `with`: the folder of a file
+    /// uploaded before, for files that belong together (a model and its textures).
+    pub fn new_file_upload(
+        &self,
+        name: &str,
+        with: Option<&str>,
+    ) -> Result<(PathBuf, String), Error> {
+        check_file_name(name)?;
+        let (id, dir) = match with {
+            Some(id) => {
+                let known = id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit());
+                let dir = self.root.join("tmp").join(id);
+                if !known || !dir.is_dir() {
+                    return Err(Error::Gone);
+                }
+                (id.to_owned(), dir)
+            }
+            None => self.new_upload_folder()?,
+        };
+        Ok((dir.join(name), format!("tmp/{id}/{name}")))
+    }
+
+    /// The file for an import a browser names: only what lies in a folder of `tmp/`.
+    pub fn file_to_import(&self, shown: &str) -> Result<PathBuf, Error> {
+        let tmp = self.root.join("tmp");
+        let mut path = self.root.clone();
+        for part in Path::new(shown).components() {
+            let Component::Normal(part) = part else {
+                return Err(Error::Gone);
+            };
+            path.push(part);
+        }
+        // A link could lead anywhere
+        path.canonicalize()
+            .ok()
+            .filter(|p| p.is_file() && p.starts_with(&tmp) && p.parent() != Some(&tmp))
+            .ok_or(Error::Gone)
     }
 
     /// Deletes an upload with its folder.
@@ -302,7 +357,9 @@ impl Folders {
         let Ok(entries) = std::fs::read_dir(self.root.join("tmp")) else {
             return;
         };
-        for entry in entries.filter_map(Result::ok) {
+        let entries = entries.filter_map(Result::ok);
+        // Undo ends with the program, not after some time
+        for entry in entries.filter(|e| e.file_name() != HISTORY_DIR) {
             let age = entry
                 .metadata()
                 .and_then(|m| m.modified())

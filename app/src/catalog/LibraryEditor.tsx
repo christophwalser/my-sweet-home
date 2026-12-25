@@ -49,7 +49,12 @@ import {
   type Target,
   transferMenu,
 } from "./library";
-import { LIBRARY_EXTENSIONS, MODEL_EXTENSIONS, TEXTURE_EXTENSIONS } from "./modelConvert";
+import {
+  LIBRARY_EXTENSIONS,
+  MODEL_EXTENSIONS,
+  MODEL_PART_EXTENSIONS,
+  TEXTURE_EXTENSIONS,
+} from "./modelConvert";
 import ShapeEditor from "./ShapeEditor";
 
 /** Keys and values of an item in the library file (Sweet Home 3D's format). */
@@ -1039,20 +1044,21 @@ export default function LibraryEditor({
 
   /** Asks for model or image files and libraries of the shown kind and imports them */
   const importFromFiles = async () => {
-    const paths = await platform.openFiles({
-      filters: [
-        {
-          name: t("Supported files"),
-          extensions: [
-            ...(kind === "furniture" ? MODEL_EXTENSIONS : TEXTURE_EXTENSIONS),
-            ...LIBRARY_EXTENSIONS,
-            "zip",
-          ],
-        },
-      ],
-    });
-    if (paths.length === 0) return;
     try {
+      const paths = await platform.openFiles({
+        filters: [
+          {
+            name: t("Supported files"),
+            extensions: [
+              ...(kind === "furniture" ? MODEL_EXTENSIONS : TEXTURE_EXTENSIONS),
+              ...LIBRARY_EXTENSIONS,
+              "zip",
+            ],
+          },
+        ],
+        related: kind === "furniture" ? MODEL_PART_EXTENSIONS : undefined,
+      });
+      if (paths.length === 0) return;
       const { message, steps } = await importFiles(paths, "libraries");
       if (message) notify(message, steps);
     } catch (e) {
@@ -1112,10 +1118,11 @@ export default function LibraryEditor({
   const importOnStart = useRef(importing);
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the libraries are known
   useEffect(() => {
-    if (!importOnStart.current || !lib) return;
+    // `lib` is chosen a moment after the libraries are read; there may be none
+    if (!importOnStart.current || !data || (!lib && libraries.length > 0)) return;
     importOnStart.current = false;
     void importFromFiles();
-  }, [lib]);
+  }, [lib, data]);
 
   const sel = selected?.item ?? null;
   const v = details?.values ?? {};

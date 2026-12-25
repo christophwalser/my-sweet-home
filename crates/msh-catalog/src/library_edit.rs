@@ -592,10 +592,23 @@ static HISTORY: Mutex<History> = Mutex::new(History {
 /// Steps kept for undo.
 const MAX_STEPS: usize = 30;
 
+/// Size of the copies kept for undo; the last step is kept in any case. The disk of a server is
+/// small.
+fn max_bytes() -> u64 {
+    if crate::folders::is_server() {
+        1 << 30
+    } else {
+        u64::MAX
+    }
+}
+
+/// Name of the folder with the copies in the temporary folder.
+pub const HISTORY_DIR: &str = "msh-library-history";
+
 /// Folder of the copies, one per process.
 fn history_dir() -> PathBuf {
-    std::env::temp_dir()
-        .join("msh-library-history")
+    crate::folders::temp_dir()
+        .join(HISTORY_DIR)
         .join(std::process::id().to_string())
 }
 
@@ -611,12 +624,41 @@ fn snapshot(path: &Path, n: u64) -> Result<Option<PathBuf>, CatalogError> {
     Ok(Some(copy))
 }
 
-fn forget(step: &Step) {
-    for c in &step.changes {
-        for p in [&c.before, &c.after].into_iter().flatten() {
-            let _ = std::fs::remove_file(p);
-        }
+impl Step {
+    fn copies(&self) -> impl Iterator<Item = &PathBuf> {
+        self.changes
+            .iter()
+            .flat_map(|c| [&c.before, &c.after].into_iter().flatten())
     }
+
+    fn size(&self) -> u64 {
+        self.copies()
+            .filter_map(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len())
+            .sum()
+    }
+}
+
+fn forget(step: &Step) {
+    for p in step.copies() {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// How many of the oldest steps have to go, so that the others are at most `max_steps` and
+/// `max_bytes` large. The last step stays.
+fn too_many(sizes: &[u64], max_steps: usize, max_bytes: u64) -> usize {
+    let mut bytes = 0u64;
+    let kept = sizes
+        .iter()
+        .rev()
+        .take(max_steps)
+        .take_while(|size| {
+            bytes = bytes.saturating_add(**size);
+            bytes <= max_bytes
+        })
+        .count();
+    sizes.len() - kept.max(1).min(sizes.len())
 }
 
 /// Runs `change`, which may write the files `paths`, and records it for undo as `label`.
@@ -643,21 +685,31 @@ pub fn record<T>(
             return Err(e);
         }
     };
-    let mut changes = Vec::new();
-    for (p, b) in paths.iter().zip(before) {
-        changes.push(FileChange {
+    let mut step = Step {
+        label: label.to_owned(),
+        changes: Vec::new(),
+    };
+    let mut complete = true;
+    for (p, before) in paths.iter().zip(before) {
+        let after = snapshot(p, counter());
+        complete &= after.is_ok();
+        step.changes.push(FileChange {
             path: p.clone(),
-            before: b,
-            after: snapshot(p, counter())?,
+            before,
+            after: after.unwrap_or_default(),
         });
     }
     let mut h = HISTORY.lock().unwrap_or_else(|e| e.into_inner());
-    h.undo.push(Step {
-        label: label.to_owned(),
-        changes,
-    });
-    if h.undo.len() > MAX_STEPS {
-        let old = h.undo.remove(0);
+    h.undo.push(step);
+    // The change is done, so it is no failure if it cannot be copied (the disk is full). Older
+    // steps would take it back together with theirs: none can be undone any more
+    let sizes: Vec<u64> = h.undo.iter().map(Step::size).collect();
+    let old = if complete {
+        too_many(&sizes, MAX_STEPS, max_bytes())
+    } else {
+        sizes.len()
+    };
+    for old in h.undo.drain(..old) {
         forget(&old);
     }
     for step in std::mem::take(&mut h.redo) {
@@ -690,7 +742,10 @@ pub fn undo() -> Result<Option<String>, CatalogError> {
     let Some(step) = h.undo.pop() else {
         return Ok(None);
     };
-    apply(&step.changes, false)?;
+    if let Err(e) = apply(&step.changes, false) {
+        h.undo.push(step);
+        return Err(e);
+    }
     let label = step.label.clone();
     h.redo.push(step);
     Ok(Some(label))
@@ -702,7 +757,10 @@ pub fn redo() -> Result<Option<String>, CatalogError> {
     let Some(step) = h.redo.pop() else {
         return Ok(None);
     };
-    apply(&step.changes, true)?;
+    if let Err(e) = apply(&step.changes, true) {
+        h.redo.push(step);
+        return Err(e);
+    }
     let label = step.label.clone();
     h.undo.push(step);
     Ok(Some(label))
@@ -819,6 +877,17 @@ mod tests {
     }
 
     #[test]
+    fn the_history_of_large_libraries_is_shorter() {
+        assert_eq!(too_many(&[], 3, 100), 0);
+        assert_eq!(too_many(&[1, 1, 1], 3, 100), 0);
+        assert_eq!(too_many(&[1, 1, 1, 1], 3, 100), 1);
+        assert_eq!(too_many(&[60, 60, 40], 3, 100), 1);
+        // The last step can always be undone
+        assert_eq!(too_many(&[1, 500], 3, 100), 1);
+        assert_eq!(too_many(&[500], 3, 100), 0);
+    }
+
+    #[test]
     fn undo_and_redo_restore_files() {
         let dir = std::env::temp_dir().join(format!("msh-libundo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -851,6 +920,25 @@ mod tests {
         undo().unwrap();
         undo().unwrap();
         assert!(!path.exists(), "undoing the creation removes the file");
+
+        // An undo that fails can be tried again
+        redo().unwrap();
+        let blocked = path.with_extension("msh-tmp");
+        record("again", std::slice::from_ref(&path), || lib.save()).unwrap();
+        std::fs::create_dir_all(&blocked).unwrap();
+        assert!(undo().is_err());
+        assert_eq!(history_state().0.as_deref(), Some("again"));
+        std::fs::remove_dir(&blocked).unwrap();
+        assert_eq!(undo().unwrap().as_deref(), Some("again"));
+
+        // What happened is no failure, even if it cannot be undone
+        let done = record("copied by nobody", std::slice::from_ref(&path), || {
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(&path).unwrap();
+            Ok(7)
+        });
+        assert_eq!(done.unwrap(), 7);
+        assert_eq!(history_state(), (None, None));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

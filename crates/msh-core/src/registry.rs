@@ -55,14 +55,13 @@ impl CommandSpec {
         self.name.split_once('_').unwrap_or((self.name, ""))
     }
 
-    /// Names of the parameters that are paths of the file system (see `paths`).
-    pub fn path_params(&self) -> Vec<&str> {
+    /// The parameters that are paths of the file system, with their kind (see `paths`).
+    pub fn path_params(&self) -> Vec<(&str, &str)> {
         self.params_schema["properties"]
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(_, schema)| schema.get(PATH_KEY).is_some())
-            .map(|(name, _)| name.as_str())
+            .filter_map(|(name, schema)| Some((name.as_str(), schema.get(PATH_KEY)?.as_str()?)))
             .collect()
     }
 }

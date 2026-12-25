@@ -5,6 +5,7 @@
 //! |---|---|---|---|
 //! | Settings, recovery copies | `%APPDATA%\ch.mysweethome.app` | `~/.local/share/ch.mysweethome.app` (`$XDG_DATA_HOME`) | `settings`, `recovery` |
 //! | Libraries, shared with Sweet Home 3D | `%APPDATA%\eTeks\Sweet Home 3D` | `~/.eteks/sweethome3d` | `libraries` |
+//! | Temporary files | that of the system | that of the system | `tmp` |
 //!
 //! `MSH_DATA_DIR` puts these below one folder, for a server and for tests. The browser storage
 //! and the window positions of the desktop app stay in the profile of the user.
@@ -46,6 +47,17 @@ pub fn recovery_dir() -> Option<PathBuf> {
     current().recovery
 }
 
+/// Whether all data lies in one folder of its own, as on a server.
+pub fn is_server() -> bool {
+    current().temp.is_some()
+}
+
+/// Folder for temporary files: that of the system, or `tmp` below the data folder if there is
+/// one. On a server the folder of the system is often kept in memory.
+pub fn temp_dir() -> PathBuf {
+    current().temp.unwrap_or_else(std::env::temp_dir)
+}
+
 /// The path as a key for comparisons: Windows does not tell upper from lower case.
 pub fn path_key(path: &Path) -> String {
     let text = path.to_string_lossy();
@@ -68,6 +80,7 @@ struct Folders {
     libraries: Option<PathBuf>,
     catalog_settings: Option<PathBuf>,
     recovery: Option<PathBuf>,
+    temp: Option<PathBuf>,
 }
 
 fn current() -> Folders {
@@ -86,6 +99,7 @@ fn resolve(os: Os, var: impl Fn(&str) -> Option<OsString>) -> Folders {
             libraries: Some(root.join("libraries")),
             catalog_settings: Some(root.join("settings").join("catalog.json")),
             recovery: Some(root.join("recovery")),
+            temp: Some(root.join("tmp")),
             data: Some(root),
         }
     } else {
@@ -111,6 +125,7 @@ fn resolve(os: Os, var: impl Fn(&str) -> Option<OsString>) -> Folders {
             libraries,
             catalog_settings: data.as_ref().map(|d| d.join("catalog.json")),
             recovery: data.as_ref().map(|d| d.join("recovery")),
+            temp: None,
             data,
         }
     };

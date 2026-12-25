@@ -10,7 +10,7 @@ import {
   WebviewWindow,
 } from "@tauri-apps/api/webviewWindow";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import type { OtherWindow, Platform } from "./types";
+import type { OpenFileOptions, OtherWindow, Platform } from "./types";
 
 function other(window: WebviewWindow): OtherWindow {
   return {
@@ -23,9 +23,15 @@ function other(window: WebviewWindow): OtherWindow {
   };
 }
 
+const forDialog = ({ directory, title, filters }: OpenFileOptions) => ({
+  directory,
+  title,
+  filters,
+});
+
 export const tauri: Platform = {
   kind: "desktop",
-  can: { files: true, windows: true, zoom: true, server: false },
+  can: { files: true, imports: true, windows: true, zoom: true, server: false },
   get windowLabel() {
     return getCurrentWebviewWindow().label;
   },
@@ -61,8 +67,18 @@ export const tauri: Platform = {
     const window = await WebviewWindow.getByLabel(label);
     return window && other(window);
   },
-  openFile: (options) => open({ ...options, multiple: false }),
-  openFiles: async (options) => (await open({ ...options, multiple: true })) ?? [],
+  openFile: (options) => open({ ...forDialog(options), multiple: false }),
+  openFiles: async (options) => (await open({ ...forDialog(options), multiple: true })) ?? [],
   saveFile: (options) => save(options),
-  tempFile: async (...parts) => join(await tempDir(), ...parts),
+  storeFiles: async (files) => {
+    const dir = await join(await tempDir(), `msh-import-${Date.now()}`);
+    const paths: string[] = [];
+    for (const { name, data } of files) {
+      const path = await join(dir, name);
+      const headers = { path: encodeURIComponent(path) };
+      await invoke("save_file", new Uint8Array(await data.arrayBuffer()), { headers });
+      paths.push(path);
+    }
+    return paths;
+  },
 };

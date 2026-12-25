@@ -144,10 +144,17 @@ pub(super) fn register(r: &mut Registry) {
             }
             std::fs::create_dir_all(&dir).map_err(|e| CommandError::failed(e.to_string()))?;
             record("import", std::slice::from_ref(&target), || {
-                std::fs::copy(&p.path, &target).map_err(|source| CatalogError::Io {
-                    path: p.path.to_path_buf(),
-                    source,
-                })
+                // In one step: others may read the library at the same time
+                let part = target.with_extension("msh-tmp");
+                std::fs::copy(&p.path, &part)
+                    .and_then(|_| std::fs::rename(&part, &target))
+                    .map_err(|source| {
+                        let _ = std::fs::remove_file(&part);
+                        CatalogError::Io {
+                            path: p.path.to_path_buf(),
+                            source,
+                        }
+                    })
             })
             .map_err(|e| CommandError::failed(e.to_string()))?;
             CatalogIndex::reload();

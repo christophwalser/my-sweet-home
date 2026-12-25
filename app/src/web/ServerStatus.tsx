@@ -3,6 +3,7 @@
 import { t } from "../i18n";
 import { platform } from "../platform";
 import { useSession } from "./session";
+import { useUploads } from "./uploads";
 
 const lostText = () => t("Connection lost – reconnecting…");
 
@@ -33,6 +34,16 @@ export function ServerStatus() {
       </button>
     </span>
   );
+}
+
+/** Above everything while files for an import go to the server. */
+export function UploadHint() {
+  const running = useUploads((s) => s.running > 0);
+  return running ? (
+    <div className="upload-hint" role="status">
+      {t("Uploading…")}
+    </div>
+  ) : null;
 }
 
 /** In place of the plan while the home is not there yet. */

@@ -500,6 +500,7 @@ export default function BackgroundImageWizard({
       filters: [
         { name: t("Images and PDF"), extensions: ["png", "jpg", "jpeg", "bmp", "gif", "pdf"] },
       ],
+      local: true,
     });
     if (!path) return;
     setError(null);

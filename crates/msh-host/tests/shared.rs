@@ -55,6 +55,41 @@ fn a_command_for_a_home_that_is_not_open_fails() {
 }
 
 #[test]
+fn libraries_do_not_wait_for_the_homes() {
+    let Some(root) = isolated("libraries_do_not_wait_for_the_homes") else {
+        return;
+    };
+    let path = write_home(&root, "Haus");
+    let (host, windows) = shared();
+    open(&host, &path);
+    let (working, works) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let busy = host.clone();
+    // No command can use a home meanwhile
+    let homes = std::thread::spawn(move || {
+        busy.move_doc(HOME, HOME, &path, "Haus", || {
+            working.send(()).unwrap();
+            wait.recv().map_err(|_| ())
+        })
+    });
+    works.recv().unwrap();
+    windows.take();
+    let (done, answer) = std::sync::mpsc::channel();
+    let other = host.clone();
+    std::thread::spawn(move || {
+        let new = json!({ "kind": "furniture", "name": "Test" });
+        done.send(other.execute_as(HOME, Some("b1"), "library_create", new))
+    });
+    let created = answer.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(created.unwrap()["path"].is_string());
+    let events = windows.take();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].name, "catalog-changed");
+    go.send(()).unwrap();
+    homes.join().unwrap().unwrap();
+}
+
+#[test]
 fn an_update_names_who_ran_the_command() {
     let Some(root) = isolated("an_update_names_who_ran_the_command") else {
         return;

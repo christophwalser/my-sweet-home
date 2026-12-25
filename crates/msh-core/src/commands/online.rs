@@ -164,7 +164,7 @@ fn matches(words: &[String], text: &str) -> bool {
     words.iter().all(|w| text.contains(w))
 }
 
-/// A temporary folder for one download (emptied first).
+/// An empty temporary folder for one download.
 fn download_dir(source: Source, id: &str) -> Result<PathBuf, CommandError> {
     let safe: String = id
         .chars()
@@ -176,9 +176,14 @@ fn download_dir(source: Source, id: &str) -> Result<PathBuf, CommandError> {
             }
         })
         .collect();
-    let dir = std::env::temp_dir()
-        .join("msh-online")
-        .join(format!("{source:?}-{safe}").to_lowercase());
+    let name = format!("{source:?}-{safe}").to_lowercase();
+    let dir = msh_catalog::folders::temp_dir();
+    let dir = if msh_catalog::folders::is_server() {
+        // Another browser may be importing the same; the server deletes old folders in `tmp`
+        dir.join(format!("{name}-{}", uuid::Uuid::new_v4().simple()))
+    } else {
+        dir.join("msh-online").join(name)
+    };
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| failed("cannot create a temporary folder", e))?;
     Ok(dir)

@@ -20,7 +20,7 @@ class FakeSocket implements Socket {
   }
   hello(hello: Partial<Hello> = {}): void {
     const state = { client: "c1", server: "s1", build: "b1", version: "1", home: this.home };
-    this.receive({ hello: { ...state, id: 7, seq: 3, ...hello } });
+    this.receive({ hello: { ...state, id: 7, seq: 3, catalog: 0, ...hello } });
   }
   break(): void {
     this.onclose?.({} as CloseEvent);
@@ -241,4 +241,22 @@ test("a closed connection stays closed", async () => {
   expect(s.sockets.length).toBe(1);
   expect(s.sockets[0].closed).toBe(true);
   await expect(s.connection.execute("edit_undo", {})).rejects.toBe(LOST);
+});
+
+test("libraries that changed meanwhile are loaded again", async () => {
+  const s = setUp();
+  await s.online();
+  const catalogs = () => s.events.filter(([event]) => event === "catalog-changed").length;
+  const again = async (hello: Partial<Hello>) => {
+    s.last().break();
+    await vi.advanceTimersByTimeAsync(500);
+    s.last().hello(hello);
+    await settle();
+  };
+  await again({});
+  expect(catalogs()).toBe(0);
+  await again({ catalog: 1 });
+  expect(catalogs()).toBe(1);
+  await again({ catalog: 1 });
+  expect(catalogs()).toBe(1);
 });
