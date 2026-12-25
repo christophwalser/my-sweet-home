@@ -236,7 +236,7 @@ fn grown(ring: &[(f64, f64)], by: f64) -> Vec<(f64, f64)> {
     let normal = |a: (f64, f64), b: (f64, f64)| {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let len = dx.hypot(dy);
-        (len > 1e-9).then(|| (side * dy / len, -side * dx / len))
+        (len > 1e-9).then_some((side * dy / len, -side * dx / len))
     };
     (0..n)
         .map(|i| {

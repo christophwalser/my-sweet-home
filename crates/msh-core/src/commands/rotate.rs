@@ -250,5 +250,5 @@ fn bounding_center(home: &Home, ids: &HashSet<&str>) -> Option<(f32, f32)> {
         }
     }
     pieces(&home.furniture, &has, false, &mut add);
-    (x0 <= x1).then(|| ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+    (x0 <= x1).then_some(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
 }

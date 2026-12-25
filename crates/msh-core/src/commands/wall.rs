@@ -37,7 +37,7 @@ impl Side {
 fn right_normal(a: [f32; 2], b: [f32; 2]) -> Option<[f32; 2]> {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = dx.hypot(dy);
-    (len > 1e-3).then(|| [-dy / len, dx / len])
+    (len > 1e-3).then_some([-dy / len, dx / len])
 }
 
 /// The path moved by `distance` to its right side (negative: to the left), with mitered

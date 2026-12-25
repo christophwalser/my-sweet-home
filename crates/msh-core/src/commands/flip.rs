@@ -190,5 +190,5 @@ fn selection_center(home: &Home, ids: &HashSet<&str>, axis: Axis) -> Option<f32>
             pieces(f, &mut add);
         }
     }
-    (lo <= hi).then(|| (lo + hi) / 2.0)
+    (lo <= hi).then_some((lo + hi) / 2.0)
 }
