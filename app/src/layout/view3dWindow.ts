@@ -4,9 +4,7 @@ import { t } from "../i18n";
 import { type OtherWindow, platform } from "../platform";
 import { useStore, type ViewMode } from "../store";
 import type { CameraPose } from "../view3d/camera";
-
-/** Prefix of the labels of 3D windows ("view3d-<home window>"). */
-export const VIEW3D_PREFIX = "view3d-";
+import { VIEW3D_HASH, VIEW3D_PREFIX } from "./view3dNames";
 
 /** Label of the 3D window of this home window (or of this 3D window itself). */
 function view3dLabel(): string {
@@ -19,8 +17,7 @@ function partnerLabel(): string {
   const self = platform.windowLabel;
   return self.startsWith(VIEW3D_PREFIX) ? self.slice(VIEW3D_PREFIX.length) : view3dLabel();
 }
-/** Hash of the page URL that shows only the 3D view */
-export const VIEW3D_HASH = "#view3d";
+
 const UI_STATE_EVENT = "ui-state";
 
 interface UiState {

@@ -235,7 +235,10 @@ function open3DDialog(dialog: DialogName & View3DAction): void {
 export function detach3D(): void {
   const { setDetached } = useUi.getState();
   setDetached(true);
-  void openView3DWindow(() => setDetached(false));
+  openView3DWindow(() => setDetached(false)).catch((e) => {
+    setDetached(false);
+    useStore.setState({ error: errorText(e) });
+  });
 }
 
 async function addLevel(sameElevation: boolean): Promise<void> {
@@ -1190,7 +1193,7 @@ const LIST: Command[] = [
   {
     id: "view3d.detach",
     label: t("Open 3D view in own window"),
-    needs: "windows",
+    needs: "view3dWindow",
     icon: "detach",
     enabled: hasHome,
     checked: () => useUi.getState().detached,

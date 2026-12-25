@@ -60,10 +60,10 @@ describe("menus of the browser", () => {
     for (const missing of ["file.print", "file.close", "file.exit", "file.recent.clear"]) {
       expect(ids).not.toContain(missing);
     }
-    for (const missing of ["view3d.detach", "view3d.photo", "view3d.video", "view.scale.100"]) {
+    for (const missing of ["view3d.photo", "view3d.video", "view.scale.100"]) {
       expect(ids).not.toContain(missing);
     }
-    for (const has of ["furniture.import", "furniture.libraries", "plan.backgroundImport"]) {
+    for (const has of ["furniture.import", "furniture.libraries", "view3d.detach"]) {
       expect(ids).toContain(has);
     }
     for (const own of ["file.save", "file.saveAs", "file.download", "file.discard"]) {
@@ -88,6 +88,18 @@ describe("menus of the browser", () => {
     Object.defineProperty(press, "target", { value: document.body });
     handleGlobalShortcut(press);
     expect(useUi.getState().dialog).toBeNull();
+  });
+});
+
+describe("the 3D window", () => {
+  test("that the browser blocks leaves the 3D view in its place", async () => {
+    const { detach3D } = await load("web");
+    const { useUi } = await import("./uiStore");
+    const { useStore } = await import("../store");
+    vi.spyOn(window, "open").mockReturnValue(null);
+    detach3D();
+    await vi.waitFor(() => expect(useStore.getState().error).toMatch(/blocked/), 4000);
+    expect(useUi.getState().detached).toBe(false);
   });
 });
 

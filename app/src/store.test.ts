@@ -39,7 +39,7 @@ afterEach(() => vi.restoreAllMocks());
 
 beforeEach(() => {
   vi.spyOn(platform, "can", "get").mockReturnValue(onServer);
-  vi.spyOn(platform, "clientId").mockReturnValue("me");
+  vi.spyOn(platform, "clientIds").mockReturnValue(["me"]);
   useStore.setState(useStore.getInitialState(), true);
 });
 

@@ -1,6 +1,6 @@
 // Root of the separate 3D window: only the 3D view of the home open in the main window.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api } from "./api";
 import ErrorBoundary from "./ErrorBoundary";
 import { listenView3DActions, syncUiState } from "./layout/view3dWindow";
@@ -10,9 +10,28 @@ import { enableDialogDragging } from "./ui/dialogDragging";
 import { type DialogName, initTheme, useUi } from "./ui/uiStore";
 import View3D from "./view3d/View3D";
 import { isViewAction, runViewAction } from "./view3d/view3dBridge";
+import { ServerStatus } from "./web/ServerStatus";
 import "./App.css";
 import { followLanguage, t } from "./i18n";
+import { platform } from "./platform";
 import { followPreferences } from "./preferences";
+
+/** Fills the screen with the page; the desktop app can maximize its window. */
+function FullScreenButton() {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const follow = () => setFull(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", follow);
+    return () => document.removeEventListener("fullscreenchange", follow);
+  }, []);
+  const toggle = () =>
+    full ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  return (
+    <button type="button" onClick={() => void toggle().catch(() => {})}>
+      {full ? t("Exit full screen") : t("Full screen")}
+    </button>
+  );
+}
 
 export default function View3DWindow() {
   const opened = useStore((s) => s.opened);
@@ -44,24 +63,21 @@ export default function View3DWindow() {
 
   useEffect(() => {
     const unsubscribe = subscribeToHomeChanges();
-    let stopSync: (() => void) | null = null;
-    let alive = true;
     api
       .currentHome()
       .then((current) => {
         if (current) applyHome(current);
       })
-      .catch(() => {})
-      .finally(() => {
-        // Take over the level and view mode of the main window
-        if (alive) stopSync = syncUiState(true);
-      });
+      .catch(() => {});
     return () => {
-      alive = false;
-      stopSync?.();
       void unsubscribe.then((off) => off());
     };
   }, []);
+
+  // Take over the level and view mode of the main window. Not before the home is there: it brings
+  // its own ones, and the main window would follow them.
+  const loaded = opened !== null;
+  useEffect(() => (loaded ? syncUiState(true) : undefined), [loaded]);
 
   const levels = [...(opened?.home.levels ?? [])].sort(
     (a, b) =>
@@ -104,7 +120,11 @@ export default function View3DWindow() {
           </label>
         )}
         <span className="spacer" />
-        {!opened && <span className="muted">{t("No home open")}</span>}
+        <ServerStatus />
+        {!opened && (
+          <span className="muted">{platform.can.server ? t("Loading…") : t("No home open")}</span>
+        )}
+        {platform.can.server && <FullScreenButton />}
       </header>
       <section className="view3d">
         <ErrorBoundary name={t("3D view")} resetKey={opened}>

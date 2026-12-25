@@ -4,6 +4,7 @@ import { create } from "zustand";
 import type { Role } from "../platform/types";
 import { Connection, type ConnectionState, LOST } from "./connection";
 import { homeAddress, homes } from "./homes";
+import { setOwnClient } from "./windows";
 
 type Session = {
   /** Name of the home, null on the list of homes */
@@ -47,7 +48,7 @@ function receive(event: string, payload: unknown): void {
     const { name } = payload as { name: string };
     connection?.rename(name);
     useSession.setState({ home: name });
-    window.history.replaceState(null, "", homeAddress(name));
+    window.history.replaceState(null, "", homeAddress(name) + window.location.hash);
   } else if (event === "home-gone") {
     connection?.close();
     useSession.setState({ gone: payload as Session["gone"], connection: "lost" });
@@ -88,6 +89,7 @@ export function startSession(
     onHello: (hello) => {
       build ??= hello.build;
       const outdated = build !== hello.build;
+      setOwnClient(hello.client);
       useSession.setState({ client: hello.client, version: hello.version, outdated });
     },
     onState: (connection) => useSession.setState({ connection }),

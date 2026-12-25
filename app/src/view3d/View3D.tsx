@@ -12,7 +12,7 @@ import {
   RENDER_VIDEO_EVENT,
 } from "../api";
 import { t } from "../i18n";
-import { VIEW3D_PREFIX } from "../layout/view3dWindow";
+import { VIEW3D_PREFIX } from "../layout/view3dNames";
 import { forEachPiece, type Home, hiddenIn3d, type Piece } from "../model";
 import { perfMark, perfOn, perfScene } from "../perfMarks";
 import { isRoof } from "../plan2d/roof";
@@ -1846,7 +1846,8 @@ export default function View3D({ viewer = false }: { viewer?: boolean }) {
           onSettings={() => (settingsOpen ? closeDialog() : openDialog("settings3d"))}
           thumbnails={(poses) => ctx.current?.thumbnails(poses) ?? []}
           leading={
-            IN_OWN_WINDOW && (
+            IN_OWN_WINDOW &&
+            platform.can.files && (
               <>
                 <button
                   type="button"

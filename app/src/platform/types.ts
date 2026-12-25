@@ -48,6 +48,8 @@ export interface Platform {
     imports: boolean;
     /** Open several windows that know each other */
     windows: boolean;
+    /** Show the 3D view in a window of its own */
+    view3dWindow: boolean;
     /** Scale the whole window */
     zoom: boolean;
     /** Work with the homes of a server instead of files */
@@ -55,8 +57,11 @@ export interface Platform {
   };
   /** Label of this window ("main", "home-2", "view3d-main"). */
   readonly windowLabel: string;
-  /** Name of this window in `by` of the updates; null: every update counts as its own. */
-  clientId(): string | null;
+  /**
+   * Names of this window and of the one that belongs to it in `by` of the updates; null: every
+   * update counts as its own.
+   */
+  clientIds(): string[] | null;
   role(): Role;
   /** Calls the backend. */
   invoke<T>(

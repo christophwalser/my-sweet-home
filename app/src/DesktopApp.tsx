@@ -1,7 +1,7 @@
 // The desktop app: the main window, or its separate 3D window.
 
 import App from "./App";
-import { VIEW3D_HASH } from "./layout/view3dWindow";
+import { VIEW3D_HASH } from "./layout/view3dNames";
 import { runPerfIfAsked } from "./perf";
 import View3DWindow from "./View3DWindow";
 
