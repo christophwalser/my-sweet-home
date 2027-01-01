@@ -38,8 +38,8 @@ is installed automatically if missing). The app does not run on macOS and
 Linux yet; on Linux the CLI can be built from the sources.
 
 **In the browser:** a small server for the home network shows and edits homes in the browser, e.g.
-on a laptop. It has no login and must never be reachable from the internet. Build and
-installation: [deploy/server/SETUP.md](deploy/server/SETUP.md).
+on a laptop. It has no login and must never be reachable from the internet. It is not part of the
+Windows installer but built from the source code: [deploy/server/SETUP.md](deploy/server/SETUP.md).
 
 **Furniture and textures:** no libraries are bundled. My Sweet Home finds the libraries of an
 installed Sweet Home 3D (including the Microsoft Store version) automatically. Without it, use
